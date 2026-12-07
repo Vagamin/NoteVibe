@@ -513,13 +513,15 @@ class NoteFontSizeSetting extends Notifier<NoteFontSize> {
 
 final noteFontSizeProvider = NotifierProvider<NoteFontSizeSetting, NoteFontSize>(NoteFontSizeSetting.new);
 
-enum PerformanceMode { auto, smooth, economy }
+enum PerformanceMode { smooth, economy }
 
 class PerformanceModeSetting extends Notifier<PerformanceMode> {
   @override
   PerformanceMode build() {
     final value = ref.watch(storeProvider).getSetting('performance_mode');
-    return PerformanceMode.values.firstWhere((m) => m.name == value, orElse: () => PerformanceMode.auto);
+    // `auto` was the former name of the normal mode. Migrate it silently so
+    // existing installations keep their current performance settings.
+    return value == PerformanceMode.economy.name ? PerformanceMode.economy : PerformanceMode.smooth;
   }
 
   void set(PerformanceMode mode) {

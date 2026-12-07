@@ -152,18 +152,13 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             embedded: true,
             leading: const Icon(Icons.speed_outlined),
             title: const Text('Производительность'),
-            subtitle: Text(switch (ref.watch(performanceModeProvider)) {
-              PerformanceMode.auto => 'Автоматически',
-              PerformanceMode.smooth => 'Плавность',
-              PerformanceMode.economy => 'Экономия ресурсов',
-            }),
+            subtitle: Text(ref.watch(performanceModeProvider) == PerformanceMode.economy ? 'Экономия ресурсов' : 'Плавность'),
             trailing: const Icon(Icons.chevron_right, size: 20),
             onTap: () async {
               final picked = await showDialog<PerformanceMode>(context: context, builder: (c) => SimpleDialog(
                 title: const Text('Режим производительности'),
                 children: [
                   for (final entry in {
-                    PerformanceMode.auto: 'Автоматически',
                     PerformanceMode.smooth: 'Плавность',
                     PerformanceMode.economy: 'Экономия ресурсов',
                   }.entries)

@@ -34,6 +34,7 @@ class VoicePlayer extends ConsumerStatefulWidget {
   final bool remoteHeld;
   final VoidCallback? onDownload;
   final bool compact;
+  final double fontScale;
 
   const VoicePlayer({
     super.key,
@@ -42,6 +43,7 @@ class VoicePlayer extends ConsumerStatefulWidget {
     required this.remoteHeld,
     this.onDownload,
     this.compact = false,
+    this.fontScale = 1,
   });
 
   @override
@@ -106,7 +108,8 @@ class _VoicePlayerState extends ConsumerState<VoicePlayer> with SingleTickerProv
       });
       // Loading -> buffering -> ready can emit several playing states. Do not
       // restart the ticker on each event, or the waveform stutters at startup.
-      final animate = _playing && s.processingState == ProcessingState.ready;
+      final animate = _playing && s.processingState == ProcessingState.ready &&
+          ref.read(performanceModeProvider) != PerformanceMode.economy;
       if (animate && !_wave.isAnimating) {
         _wave.repeat();
       } else if (!animate && _wave.isAnimating) {
@@ -185,6 +188,8 @@ class _VoicePlayerState extends ConsumerState<VoicePlayer> with SingleTickerProv
 
   @override
   Widget build(BuildContext context) {
+    final economy = ref.watch(performanceModeProvider) == PerformanceMode.economy;
+    if (economy && _wave.isAnimating) _wave.stop();
     ref.listen<String?>(activeVoiceProvider, (prev, next) {
       if (next != widget.attachment.id && _playing) _player.pause();
     });
@@ -197,7 +202,8 @@ class _VoicePlayerState extends ConsumerState<VoicePlayer> with SingleTickerProv
     final total = _len.inMilliseconds == 0 ? 1 : _len.inMilliseconds;
     final progress = (_pos.inMilliseconds / total).clamp(0.0, 1.0).toDouble();
     final compact = widget.compact;
-    final buttonSize = compact ? 32.0 : 40.0;
+    final scale = widget.fontScale;
+    final buttonSize = math.max(44.0, (compact ? 32.0 : 40.0) * scale);
     final waveHeight = buttonSize;
 
     final button = Material(
@@ -221,7 +227,7 @@ class _VoicePlayerState extends ConsumerState<VoicePlayer> with SingleTickerProv
                 ? (widget.remoteHeld ? Icons.download : Icons.error_outline)
                 : (_playing ? Icons.pause : Icons.play_arrow),
             color: scheme.onPrimary,
-            size: compact ? 20 : 24,
+            size: (compact ? 20 : 24) * scale,
           ),
         ),
       ),
@@ -263,11 +269,11 @@ class _VoicePlayerState extends ConsumerState<VoicePlayer> with SingleTickerProv
       _error ?? caption,
       maxLines: 1,
       softWrap: false,
-      overflow: TextOverflow.visible,
+      overflow: TextOverflow.ellipsis,
       textAlign: TextAlign.right,
       style: TextStyle(
         color: _error != null || transfer?.status == 'Ошибка загрузки' ? scheme.error : scheme.onSurfaceVariant,
-        fontSize: compact ? 10.5 : 11,
+        fontSize: (compact ? 10.5 : 11) * scale,
         fontFeatures: const [FontFeature.tabularFigures()],
       ),
     );
@@ -279,7 +285,7 @@ class _VoicePlayerState extends ConsumerState<VoicePlayer> with SingleTickerProv
       SizedBox(width: compact ? 8 : 12),
       Expanded(child: wave),
       SizedBox(width: compact ? 8 : 12),
-      timeBox,
+      Flexible(child: timeBox),
     ]);
 
     if (compact) return row;

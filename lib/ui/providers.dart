@@ -194,6 +194,21 @@ final storeChangesProvider = StreamProvider<int>((ref) async* {
   }
 });
 
+/// UI document revisions exclude device and file availability updates.
+final noteChangesProvider = StreamProvider<int>((ref) async* {
+  var i = 0;
+  yield i;
+  await for (final _ in ref.watch(storeProvider).noteChanges) {
+    yield ++i;
+  }
+});
+
+/// Share one folder query across the current and adjacent boards.
+final foldersProvider = Provider<List<Note>>((ref) {
+  ref.watch(noteChangesProvider);
+  return ref.watch(storeProvider).listFolders();
+});
+
 class SearchQuery extends Notifier<String> {
   @override
   String build() => '';
@@ -230,11 +245,21 @@ final transferSelectionProvider = NotifierProvider<TransferSelection, bool>(Tran
 class FolderSelection extends Notifier<String?> {
   @override
   String? build() {
+    ref.watch(noteChangesProvider);
     final store = ref.watch(storeProvider);
     final id = store.getSetting('last_folder');
-    return id == '' || store.listFolders().any((f) => f.id == id) ? id : null;
+    if (id == null || id == '@all') return null;
+    if (id.isEmpty || ref.watch(foldersProvider).any((f) => f.id == id)) return id;
+    // Deleted (including remotely deleted) folders resolve consistently to
+    // unfiled on every layout and remain there after the next restart.
+    store.setSetting('last_folder', '');
+    return '';
   }
   void select(String? id) {
+    if (id != null && id.isNotEmpty &&
+        !ref.read(foldersProvider).any((f) => f.id == id)) {
+      id = '';
+    }
     ref.read(storeProvider).setSetting('last_folder', id ?? '@all');
     state = id;
   }
@@ -247,18 +272,18 @@ final folderLabelsEnabledProvider = Provider<bool>((ref) => ref.watch(storeProvi
 // Page contents must not depend on the currently selected page: changing the
 // title mid-swipe otherwise reloads every visible list from SQLite.
 final _boardSourceProvider = Provider<List<Note>>((ref) {
-  ref.watch(storeChangesProvider);
+  ref.watch(noteChangesProvider);
   return ref.watch(storeProvider).listNotes(manual: ref.watch(manualOrderProvider));
 });
 final boardNotesProvider = Provider.autoDispose.family<List<Note>, String?>((ref, id) {
   final notes = ref.watch(_boardSourceProvider);
   if (id == null) return notes;
-  final folders = ref.watch(storeProvider).listFolders().map((f) => f.id).toSet();
+  final folders = ref.watch(foldersProvider).map((f) => f.id).toSet();
   return notes.where((n) => id.isEmpty ? !folders.contains(n.folderId) : n.folderId == id).toList();
 });
 
 final notesProvider = Provider<List<Note>>((ref) {
-  ref.watch(storeChangesProvider);
+  ref.watch(noteChangesProvider);
   final store = ref.watch(storeProvider);
   final query = ref.watch(searchQueryProvider);
   final folder = ref.watch(folderSelectionProvider);
@@ -267,18 +292,18 @@ final notesProvider = Provider<List<Note>>((ref) {
         manual: ref.watch(manualOrderProvider),
        );
   if (!ref.watch(foldersEnabledProvider) || folder == null || query.trim().isNotEmpty) return notes;
-  final folders = store.listFolders().map((f) => f.id).toSet();
+  final folders = ref.watch(foldersProvider).map((f) => f.id).toSet();
   if (folder.isNotEmpty && folders.contains(folder)) return notes.where((n) => n.folderId == folder).toList();
   return notes.where((n) => !folders.contains(n.folderId)).toList();
 });
 
 final archivedNotesProvider = Provider<List<Note>>((ref) {
-  ref.watch(storeChangesProvider);
+  ref.watch(noteChangesProvider);
   return ref.watch(storeProvider).listArchived(query: ref.watch(searchQueryProvider));
 });
 
 final trashedNotesProvider = Provider<List<Note>>((ref) {
-  ref.watch(storeChangesProvider);
+  ref.watch(noteChangesProvider);
   return ref.watch(storeProvider).listTrashed(query: ref.watch(searchQueryProvider));
 });
 
@@ -487,3 +512,20 @@ class NoteFontSizeSetting extends Notifier<NoteFontSize> {
 }
 
 final noteFontSizeProvider = NotifierProvider<NoteFontSizeSetting, NoteFontSize>(NoteFontSizeSetting.new);
+
+enum PerformanceMode { auto, smooth, economy }
+
+class PerformanceModeSetting extends Notifier<PerformanceMode> {
+  @override
+  PerformanceMode build() {
+    final value = ref.watch(storeProvider).getSetting('performance_mode');
+    return PerformanceMode.values.firstWhere((m) => m.name == value, orElse: () => PerformanceMode.auto);
+  }
+
+  void set(PerformanceMode mode) {
+    ref.read(storeProvider).setSetting('performance_mode', mode.name);
+    state = mode;
+  }
+}
+
+final performanceModeProvider = NotifierProvider<PerformanceModeSetting, PerformanceMode>(PerformanceModeSetting.new);

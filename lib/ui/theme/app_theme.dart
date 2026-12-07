@@ -4,16 +4,21 @@ import 'package:flutter/material.dart';
 class AppTheme {
   static const seed = Color(0xFF286AA6);
 
-  static ThemeData light() => _build(Brightness.light);
-  static ThemeData dark() => _build(Brightness.dark);
+  static ThemeData light({bool economy = false}) => _build(Brightness.light, economy: economy);
+  static ThemeData dark({bool economy = false}) => _build(Brightness.dark, economy: economy);
 
-  static ThemeData _build(Brightness b) {
+  static ThemeData _build(Brightness b, {required bool economy}) {
     final scheme = ColorScheme.fromSeed(seedColor: seed, brightness: b);
     final isDark = b == Brightness.dark;
     final background = isDark ? const Color(0xFF15191F) : const Color(0xFFF5F7FA);
     final card = isDark ? const Color(0xFF1E252E) : Colors.white;
     return ThemeData(
       useMaterial3: true,
+      splashFactory: economy ? NoSplash.splashFactory : InkRipple.splashFactory,
+      highlightColor: economy ? Colors.transparent : null,
+      splashColor: economy ? Colors.transparent : null,
+      hoverColor: economy ? Colors.transparent : null,
+      focusColor: economy ? Colors.transparent : null,
       colorScheme: scheme,
       scaffoldBackgroundColor: background,
       appBarTheme: AppBarTheme(
@@ -31,13 +36,13 @@ class AppTheme {
           color: scheme.onSurface,
         ),
       ),
-      cardTheme: CardThemeData(
+        cardTheme: CardThemeData(
         elevation: 0,
         color: card,
         margin: EdgeInsets.zero,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(16),
-          side: BorderSide(color: scheme.outlineVariant.withValues(alpha: 0.5)),
+          side: economy ? BorderSide.none : BorderSide(color: scheme.outlineVariant.withValues(alpha: 0.5)),
         ),
       ),
       iconButtonTheme: IconButtonThemeData(
@@ -55,10 +60,10 @@ class AppTheme {
       textButtonTheme: TextButtonThemeData(
         style: TextButton.styleFrom(shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))),
       ),
-      popupMenuTheme: PopupMenuThemeData(
+        popupMenuTheme: PopupMenuThemeData(
         color: card,
         surfaceTintColor: Colors.transparent,
-        elevation: 6,
+          elevation: economy ? 0 : 6,
         shadowColor: Colors.black.withValues(alpha: 0.16),
         menuPadding: const EdgeInsets.all(8),
         shape: RoundedRectangleBorder(

@@ -68,12 +68,28 @@ class UpdateService {
       pageUrl: 'https://github.com/Vagamin/NoteVibe/releases',
       assets: [ReleaseAsset(name: 'NoteVibe.exe', url: 'https://example.invalid/demo', size: 3)]);
     }
+    final deadline = DateTime.now().add(const Duration(seconds: 20));
     for (var attempt = 0; ; attempt++) {
       try {
-        return await _fetchLatestOnce();
+        final remaining = deadline.difference(DateTime.now());
+        if (remaining <= Duration.zero) {
+          throw const UpdateException('Проверка обновлений превысила допустимое время.', retryable: true);
+        }
+        return await _fetchLatestOnce().timeout(remaining);
       } on UpdateException catch (error) {
         if (!error.retryable || attempt >= 2) rethrow;
-        await Future<void>.delayed(Duration(seconds: 2 * (attempt + 1)));
+        final delay = Duration(seconds: 2 * (attempt + 1));
+        if (DateTime.now().add(delay).isAfter(deadline)) rethrow;
+        await Future<void>.delayed(delay);
+      } on TimeoutException {
+        if (attempt >= 2) {
+          throw const UpdateException('Проверка обновлений превысила допустимое время.', retryable: true);
+        }
+        final delay = Duration(seconds: 2 * (attempt + 1));
+        if (DateTime.now().add(delay).isAfter(deadline)) {
+          throw const UpdateException('Проверка обновлений превысила допустимое время.', retryable: true);
+        }
+        await Future<void>.delayed(delay);
       }
     }
   }
@@ -106,18 +122,19 @@ class UpdateService {
     }
   }
 
-  /// True when [remote] is a higher version than [local] (e.g. "1.0.6" vs "1.0.5").
+  /// True when [remote] is higher than [local]. Build numbers matter too:
+  /// 1.7.6+2105 is newer than 1.7.6+2104.
   static bool isNewer(String remote, String local) {
-    List<int> parts(String v) =>
-        v.split('+').first.split('.').map((s) => int.tryParse(s) ?? 0).toList();
-    final a = parts(remote);
-    final b = parts(local);
+    List<int> core(String v) => v.split('+').first.split('.').map((s) => int.tryParse(s) ?? 0).toList();
+    int build(String v) => int.tryParse(v.split('+').skip(1).join('+')) ?? 0;
+    final a = core(remote);
+    final b = core(local);
     for (var i = 0; i < 3; i++) {
       final x = i < a.length ? a[i] : 0;
       final y = i < b.length ? b[i] : 0;
       if (x != y) return x > y;
     }
-    return false;
+    return build(remote) > build(local);
   }
 
   /// Picks the file for this platform, or null if the release has none.

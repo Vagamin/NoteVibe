@@ -103,7 +103,7 @@ class _AttachmentsPanelState extends ConsumerState<AttachmentsPanel> {
     final store = ref.watch(storeProvider);
     final svc = ref.watch(attachmentServiceProvider);
     // Rebuild when attachments or notes change.
-    ref.watch(storeChangesProvider);
+    ref.watch(noteChangesProvider);
     final busy = ref.watch(downloadingProvider);
     final items = store.attachmentsFor(noteId).where((a) => !(widget.skipAudio && a.mime.startsWith('audio/'))).toList();
     final selecting = _selected != null;
@@ -168,7 +168,7 @@ class _AttachmentsPanelState extends ConsumerState<AttachmentsPanel> {
           if (a.mime.startsWith('audio/') && !selecting)
             Padding(
               padding: const EdgeInsets.only(bottom: 8),
-              child: VoicePlayer(attachment: a, svc: svc, remoteHeld: store.hasRemoteHolder(a.sha256), onDownload: () => _download(context, svc, a)),
+              child: VoicePlayer(attachment: a, svc: svc, remoteHeld: store.hasRemoteHolder(a.sha256), onDownload: () => _download(context, svc, a), fontScale: ref.watch(noteFontSizeProvider).scale),
             ),
           ]),
       ],

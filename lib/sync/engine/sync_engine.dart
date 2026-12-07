@@ -38,7 +38,16 @@ class SyncEngine {
   final NoteStore store;
   final int batchSize;
   final Set<String> Function() heldHashes;
-  SyncEngine(this.store, {this.batchSize = 100, this.heldHashes = _noHashes});
+  final Set<String> capabilities;
+  SyncEngine(this.store, {this.batchSize = 100, this.heldHashes = _noHashes,
+    this.capabilities = const {'folders-v1'}});
+
+  void _checkCapabilities(Map<String, dynamic> start) {
+    final remote = _strings(start['caps']).toSet();
+    if (!remote.contains('folders-v1') || !capabilities.contains('folders-v1')) {
+      throw SyncProtocolException('Обновите оба устройства: для безопасной синхронизации требуется поддержка папок');
+    }
+  }
 
   static Set<String> _noHashes() => const {};
 
@@ -65,8 +74,9 @@ class SyncEngine {
     final held = heldHashes().toList();
     String peerEpoch;
     if (initiator) {
-      await ch.send({'t': 'start', 'epoch': store.epoch, 'held': held});
+      await ch.send({'t': 'start', 'epoch': store.epoch, 'held': held, 'caps': capabilities.toList()});
       final s = _expect(await ch.receive(), 'start');
+      _checkCapabilities(s);
       peerEpoch = s['epoch'] as String;
       store.setFileHolders(peerId, _strings(s['held']));
       await _push(ch, peerId, stats);
@@ -74,9 +84,10 @@ class SyncEngine {
       await ch.send({'t': 'bye'});
     } else {
       final s = _expect(await ch.receive(), 'start');
+      _checkCapabilities(s);
       peerEpoch = s['epoch'] as String;
       store.setFileHolders(peerId, _strings(s['held']));
-      await ch.send({'t': 'start', 'epoch': store.epoch, 'held': held});
+      await ch.send({'t': 'start', 'epoch': store.epoch, 'held': held, 'caps': capabilities.toList()});
       await _pull(ch, peerId, peerEpoch, stats);
       await _push(ch, peerId, stats);
       _expect(await ch.receive(), 'bye');

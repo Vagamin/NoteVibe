@@ -46,7 +46,7 @@ class FolderPicker extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    ref.watch(storeChangesProvider);
+    ref.watch(noteChangesProvider);
     final store = ref.watch(storeProvider);
     if (!ref.watch(foldersEnabledProvider)) return const SizedBox.shrink();
     final folders = store.listFolders();
@@ -55,8 +55,7 @@ class FolderPicker extends ConsumerWidget {
     final moving = picked != null && picked.isNotEmpty;
     final current = folders.where((f) => f.id == selected).firstOrNull;
     final title = selected == null ? 'Все заметки' : current?.title ?? 'Без папки';
-    final notes = store.listNotes();
-    final ids = folders.map((f) => f.id).toSet();
+    final counts = store.folderNoteCounts();
     final scheme = Theme.of(context).colorScheme;
     if (!moving) {
       final heading = Tooltip(message: 'Удерживайте, чтобы открыть папки', child: InkWell(
@@ -98,14 +97,14 @@ class FolderPicker extends ConsumerWidget {
               const SizedBox(width: 12), Expanded(child: Text(moving ? 'Переместить в папку' : 'Папки'))]),
             contentPadding: const EdgeInsets.fromLTRB(12, 12, 12, 16),
             children: [
-              if (!moving) _FolderOption(icon: Icons.notes_outlined, title: 'Все заметки', count: notes.length,
+              if (!moving) _FolderOption(icon: Icons.notes_outlined, title: 'Все заметки', count: counts.values.fold<int>(0, (a, b) => a + b),
                 selected: selected == null, onTap: () => Navigator.pop(c, '@all')),
               _FolderOption(icon: Icons.folder_off_outlined, title: 'Без папки',
-                count: notes.where((n) => !ids.contains(n.folderId)).length,
+                count: counts[''] ?? 0,
                 selected: !moving && selected != null && current == null, onTap: () => Navigator.pop(c, '')),
               if (folders.isNotEmpty) const Padding(padding: EdgeInsets.symmetric(horizontal: 8), child: Divider(height: 20)),
               for (final folder in folders) _FolderOption(icon: Icons.folder_outlined, title: folder.title,
-                count: notes.where((n) => n.folderId == folder.id).length,
+                count: counts[folder.id] ?? 0,
                 selected: !moving && selected == folder.id, onTap: () => Navigator.pop(c, folder.id)),
               if (moving) ...[
                 const Divider(height: 16),
@@ -149,12 +148,11 @@ class FolderPicker extends ConsumerWidget {
   Future<void> _menu(BuildContext context, WidgetRef ref) async {
     final action = await showDialog<String>(context: context, builder: (c) => Consumer(
       builder: (context, ref, _) {
-        ref.watch(storeChangesProvider);
+        ref.watch(noteChangesProvider);
         final store = ref.watch(storeProvider);
         final folders = store.listFolders();
         final selected = ref.watch(folderSelectionProvider);
-        final notes = store.listNotes();
-        final folderIds = folders.map((f) => f.id).toSet();
+        final counts = store.folderNoteCounts();
         return SimpleDialog(insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
           title: SizedBox(width: 380, child: Row(children: [
           const Icon(Icons.folder_outlined), const SizedBox(width: 12),
@@ -164,12 +162,12 @@ class FolderPicker extends ConsumerWidget {
         ])),
           contentPadding: const EdgeInsets.fromLTRB(12, 4, 12, 12), children: [
             SizedBox(width: 380, child: _FolderOption(icon: Icons.notes_outlined, title: 'NoteVibe',
-              count: notes.length, selected: selected == null,
+              count: counts.values.fold<int>(0, (a, b) => a + b), selected: selected == null,
               onTap: () => Navigator.pop(c, '@all'))),
             for (final id in boardIds(store).whereType<String>()) _FolderOption(
                 icon: id.isEmpty ? Icons.folder_off_outlined : Icons.folder_outlined,
                  title: id.isEmpty ? 'Без папки' : folders.firstWhere((f) => f.id == id).title,
-                count: notes.where((n) => id.isEmpty ? !folderIds.contains(n.folderId) : n.folderId == id).length,
+                count: counts[id] ?? 0,
                 selected: selected == id, onTap: () => Navigator.pop(c, id),
                 onManage: id.isEmpty ? null : () async {
                   final folder = store.getNote(id);
@@ -234,8 +232,7 @@ List<String?> boardIds(NoteStore store) {
     final order = a.createdAt.compareTo(b.createdAt);
     return order == 0 ? a.id.compareTo(b.id) : order;
   });
-  final ids = folders.map((f) => f.id).toSet();
-  return [null, if (store.listNotes().any((n) => !ids.contains(n.folderId))) '', ...folders.map((f) => f.id)];
+  return [null, if (store.getSetting('last_folder') == '' || store.hasUnfiledNotes()) '', ...folders.map((f) => f.id)];
 }
 
 class BoardTabs extends ConsumerStatefulWidget {
@@ -259,7 +256,7 @@ class _BoardTabsState extends ConsumerState<BoardTabs> {
 
   @override
   Widget build(BuildContext context) {
-    ref.watch(storeChangesProvider);
+    ref.watch(noteChangesProvider);
     final store = ref.watch(storeProvider);
     final folders = store.listFolders();
     final ids = boardIds(store);
@@ -318,7 +315,9 @@ class BoardNotesPager extends ConsumerWidget {
   const BoardNotesPager({super.key, required this.onOpen});
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    ref.watch(storeChangesProvider);
+    ref.watch(noteChangesProvider);
+    // Resolve removed folders before constructing the new page ordering.
+    ref.watch(folderSelectionProvider);
     final ids = boardIds(ref.watch(storeProvider));
     return _BoardPages(key: ValueKey(ids.map((id) => id ?? '@all').join('|')), ids: ids, onOpen: onOpen);
   }
@@ -335,6 +334,7 @@ class _BoardPages extends ConsumerStatefulWidget {
 class _BoardPagesState extends ConsumerState<_BoardPages> {
   late final PageController _controller;
   bool _publishingPage = false;
+  int _activePointers = 0;
 
   @override
   void initState() {
@@ -352,6 +352,7 @@ class _BoardPagesState extends ConsumerState<_BoardPages> {
   @override
   Widget build(BuildContext context) {
     final ids = widget.ids;
+    final economy = ref.watch(performanceModeProvider) == PerformanceMode.economy;
     ref.listen(folderSelectionProvider, (previous, next) {
       if (_publishingPage || !_controller.hasClients) return;
       final index = ids.indexOf(next);
@@ -362,11 +363,19 @@ class _BoardPagesState extends ConsumerState<_BoardPages> {
       }
     });
     return Listener(onPointerDown: (_) {
+      // Only the first finger starts a new gesture. A second finger must not
+      // snap the pager underneath an already active drag.
+      final firstPointer = _activePointers++ == 0;
+      if (!firstPointer) return;
       // A new touch starts a new gesture, not a continuation of the previous
       // page's ballistic animation. Finish at the nearest board immediately.
       if (_controller.hasClients && _controller.position.isScrollingNotifier.value) {
         _controller.jumpToPage(_controller.page!.round());
       }
+    }, onPointerUp: (_) {
+      if (_activePointers > 0) _activePointers--;
+    }, onPointerCancel: (_) {
+      if (_activePointers > 0) _activePointers--;
     }, child: NotificationListener<ScrollNotification>(onNotification: (notification) {
       if (notification.metrics.axis == Axis.horizontal && _controller.hasClients) {
         // Scrollable normally blocks its children while settling. That makes
@@ -376,9 +385,14 @@ class _BoardPagesState extends ConsumerState<_BoardPages> {
       }
       return false;
     }, child: PageView.builder(controller: _controller,
-      allowImplicitScrolling: true,
-      physics: ids.length == 1 ? const NeverScrollableScrollPhysics() : const _SnappyPagePhysics(),
+      allowImplicitScrolling: !economy,
+      physics: ids.length == 1 ? const NeverScrollableScrollPhysics() : economy ? const PageScrollPhysics() : const _SnappyPagePhysics(),
       onPageChanged: (i) {
+        final currentIds = boardIds(ref.read(storeProvider));
+        if (currentIds.length != ids.length ||
+            !List.generate(ids.length, (index) => currentIds[index] == ids[index]).every((same) => same)) {
+          return;
+        }
         final id = ids[i % ids.length];
         _publishingPage = true;
         try {

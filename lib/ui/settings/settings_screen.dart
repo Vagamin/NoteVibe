@@ -129,8 +129,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         child: SingleChildScrollView(child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Card(margin: EdgeInsets.zero, clipBehavior: Clip.antiAlias, child: Column(children: [
           _SettingsTile(
-            margin: EdgeInsets.zero,
+            embedded: true,
             leading: const Icon(Icons.palette_outlined),
             title: const Text('Оформление'),
             subtitle: Text(switch (mode) { ThemeMode.system => 'Системная тема', ThemeMode.light => 'Светлая тема', ThemeMode.dark => 'Тёмная тема' }),
@@ -146,10 +147,39 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               if (picked != null) ref.read(themeModeProvider.notifier).set(picked);
             },
           ),
+          const Divider(height: 1, indent: 12, endIndent: 12),
+          _SettingsTile(
+            embedded: true,
+            leading: const Icon(Icons.speed_outlined),
+            title: const Text('Производительность'),
+            subtitle: Text(switch (ref.watch(performanceModeProvider)) {
+              PerformanceMode.auto => 'Автоматически',
+              PerformanceMode.smooth => 'Плавность',
+              PerformanceMode.economy => 'Экономия ресурсов',
+            }),
+            trailing: const Icon(Icons.chevron_right, size: 20),
+            onTap: () async {
+              final picked = await showDialog<PerformanceMode>(context: context, builder: (c) => SimpleDialog(
+                title: const Text('Режим производительности'),
+                children: [
+                  for (final entry in {
+                    PerformanceMode.auto: 'Автоматически',
+                    PerformanceMode.smooth: 'Плавность',
+                    PerformanceMode.economy: 'Экономия ресурсов',
+                  }.entries)
+                    SimpleDialogOption(onPressed: () => Navigator.pop(c, entry.key), child: Text(entry.value)),
+                ],
+              ));
+              if (picked != null) ref.read(performanceModeProvider.notifier).set(picked);
+            },
+          ),
+          ])),
           const SizedBox(height: 24),
           Text('Список заметок', style: Theme.of(context).textTheme.titleSmall),
           const SizedBox(height: 8),
-          _SettingsSwitch(
+          Card(margin: const EdgeInsets.symmetric(vertical: 4), clipBehavior: Clip.antiAlias,
+            child: Column(children: [
+          _SettingsSwitch(embedded: true,
             icon: Icons.folder_outlined,
             title: const Text('Папки заметок'),
             subtitle: const Text('Группировка заметок по папкам. При отключении папки и их содержимое сохраняются.'),
@@ -161,9 +191,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               setState(() {});
             },
           ),
+          const Divider(height: 1, indent: 12, endIndent: 12),
           Opacity(opacity: ref.watch(foldersEnabledProvider) ? 1 : 0.5,
             child: IgnorePointer(ignoring: !ref.watch(foldersEnabledProvider), child:
-              _SettingsSwitch(
+              _SettingsSwitch(embedded: true,
                 icon: Icons.label_outline,
                 title: const Text('Названия папок на заметках'),
                 subtitle: const Text('Показывать папку в правом нижнем углу карточки.'),
@@ -174,6 +205,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   setState(() {});
                 } : null,
               ))),
+          ])),
           _SettingsTile(
             leading: const Icon(Icons.view_headline_outlined),
             title: const Text('Предпросмотр заметок'),
@@ -504,18 +536,18 @@ class _SettingsTile extends StatelessWidget {
   final Widget? subtitle;
   final Widget? trailing;
   final VoidCallback? onTap;
-  final EdgeInsetsGeometry margin;
+  final bool embedded;
   const _SettingsTile({required this.leading, required this.title, this.subtitle, this.trailing, this.onTap,
-    this.margin = const EdgeInsets.symmetric(vertical: 4)});
+    this.embedded = false});
 
   @override
-  Widget build(BuildContext context) => Card(
-    margin: margin,
-    child: ListTile(leading: leading, title: title, subtitle: subtitle, trailing: trailing, onTap: onTap),
-  );
+  Widget build(BuildContext context) {
+    final tile = ListTile(leading: leading, title: title, subtitle: subtitle, trailing: trailing, onTap: onTap);
+    return embedded ? tile : Card(margin: const EdgeInsets.symmetric(vertical: 4), child: tile);
+  }
 }
 
 class _SettingsSwitch extends SettingsSwitchCard {
   const _SettingsSwitch({required super.icon, required super.title, super.subtitle,
-    required super.value, super.onChanged});
+    required super.value, super.onChanged, super.embedded});
 }

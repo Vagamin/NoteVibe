@@ -7,15 +7,14 @@ class SettingsSwitchCard extends StatelessWidget {
   final Widget? subtitle;
   final bool value;
   final ValueChanged<bool>? onChanged;
+  final bool embedded;
   const SettingsSwitchCard({super.key, required this.icon, required this.title,
-    this.subtitle, required this.value, required this.onChanged});
+    this.subtitle, required this.value, required this.onChanged, this.embedded = false});
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return MergeSemantics(child: Card(
-      margin: const EdgeInsets.symmetric(vertical: 4),
-      child: InkWell(
+    final content = MergeSemantics(child: InkWell(
         borderRadius: BorderRadius.circular(16),
          onTap: onChanged == null ? null : () => onChanged!(!value),
         child: Padding(
@@ -40,7 +39,7 @@ class SettingsSwitchCard extends StatelessWidget {
             ),
           ]),
         ),
-      ),
-    ));
+      ));
+    return embedded ? content : Card(margin: const EdgeInsets.symmetric(vertical: 4), child: content);
   }
 }

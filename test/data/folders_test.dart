@@ -3,6 +3,26 @@ import 'package:notevibe/data/note_store.dart';
 import 'package:notevibe/domain/note.dart';
 
 void main() {
+  test('lightweight folder counts match visible notes and resolve deleted folders', () {
+    final store = NoteStore.inMemory(deviceId: 'A');
+    addTearDown(store.dispose);
+    final folder = store.createFolder('Работа');
+    final removed = store.createFolder('Удалённая');
+    store.createNote(title: 'Без папки');
+    store.createNote(title: 'В папке', folderId: folder.id);
+    store.createNote(title: 'В удалённой', folderId: removed.id);
+    final archive = store.createNote(folderId: folder.id);
+    store.setArchived([archive.id], true);
+    final trash = store.createNote();
+    store.trashNotes([trash.id]);
+    final deleted = store.createNote();
+    store.deleteNote(deleted.id);
+    expect(store.folderNoteCounts(), {'': 1, folder.id: 1, removed.id: 1});
+    store.deleteFolder(removed.id);
+    expect(store.folderNoteCounts(), {'': 2, folder.id: 1});
+    expect(store.folderNoteCounts().values.reduce((a, b) => a + b), store.listNotes().length);
+    expect(store.hasUnfiledNotes(), isTrue);
+  });
   test('20 folder limit allows renaming and replacement after deletion', () {
     final store = NoteStore.inMemory(deviceId: 'A');
     addTearDown(store.dispose);

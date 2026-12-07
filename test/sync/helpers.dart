@@ -54,18 +54,19 @@ class Device {
 /// Pairs two devices in the store and runs a full encrypted sync session
 /// over an in-memory channel. [dropAfter] makes initiator's channel fail
 /// after sending that many frames.
-Future<(SyncStats, SyncStats)> syncPair(Device a, Device b, {int? dropAfter}) async {
+Future<(SyncStats, SyncStats)> syncPair(Device a, Device b, {int? dropAfter,
+  Set<String> capabilitiesA = const {'folders-v1'}, Set<String> capabilitiesB = const {'folders-v1'}}) async {
   final (ca, cb) = MemoryFrameChannel.pair();
   ca.dropAfter = dropAfter;
   final policy = TestPolicy(keys: {a.id: a.identity.publicKey});
   final fb = () async {
     final sc = await respondHandshake(cb, b.identity, policy);
-    return SyncEngine(b.store, batchSize: 2).run(sc, initiator: false);
+    return SyncEngine(b.store, batchSize: 2, capabilities: capabilitiesB).run(sc, initiator: false);
   }();
   final fa = () async {
     final sc = await initiateHandshake(ca, a.identity,
         mode: HandshakeMode.sync, expectedId: b.id, expectedKey: b.identity.publicKey);
-    return SyncEngine(a.store, batchSize: 2).run(sc, initiator: true);
+    return SyncEngine(a.store, batchSize: 2, capabilities: capabilitiesA).run(sc, initiator: true);
   }();
   // Wait for both sides; report the first error after both finished.
   final results = await Future.wait([

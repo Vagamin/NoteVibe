@@ -106,10 +106,10 @@ class NotesList extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final query = ref.watch(searchQueryProvider);
-    ref.watch(storeChangesProvider);
+    ref.watch(noteChangesProvider);
     final showFolderLabels = filterBoard ? boardId == null : ref.watch(folderSelectionProvider) == null;
     final folderNames = showFolderLabels && ref.watch(foldersEnabledProvider) && ref.watch(folderLabelsEnabledProvider)
-        ? {for (final f in ref.watch(storeProvider).listFolders()) f.id: f.title}
+        ? {for (final f in ref.watch(foldersProvider)) f.id: f.title}
         : null;
     final notes = filterBoard && query.trim().isEmpty
         ? ref.watch(boardNotesProvider(boardId))
@@ -150,7 +150,9 @@ class NotesList extends ConsumerWidget {
       final n = notes[i];
       final inSelection = picked?.contains(n.id) ?? false;
       final selecting = picked != null;
+      final economy = ref.watch(performanceModeProvider) == PerformanceMode.economy;
       return NoteCard(
+        key: ValueKey(n.id),
         note: n,
         folderName: folderNames == null ? null : folderNames[n.folderId] ?? 'Без папки',
         voice: n.isVoice ? ref.read(storeProvider).attachmentsFor(n.id).where((a) => a.mime.startsWith('audio/')).toList() : null,
@@ -160,6 +162,7 @@ class NotesList extends ConsumerWidget {
         previewLines: previewLines,
         voicePreview: voicePreview,
         fontScale: fontScale,
+        economy: economy,
         checked: selecting ? inSelection : null,
         onTap: () {
           if (selecting) {
@@ -177,11 +180,12 @@ class NotesList extends ConsumerWidget {
 
     if (manual) {
       final isDesktop = Platform.isWindows;
+      final economy = ref.watch(performanceModeProvider) == PerformanceMode.economy;
       return ReorderableListView.builder(
         padding: EdgeInsets.fromLTRB(16, 10 + topInset, 16, 100),
         itemCount: notes.length,
         buildDefaultDragHandles: false,
-        proxyDecorator: (child, index, animation) => AnimatedBuilder(
+        proxyDecorator: economy ? (child, index, animation) => child : (child, index, animation) => AnimatedBuilder(
           animation: animation,
           builder: (context, child) {
             final t = Curves.easeOut.transform(animation.value);
@@ -213,22 +217,23 @@ class NotesList extends ConsumerWidget {
           ids.insert(to, ids.removeAt(from));
           ref.read(storeProvider).setOrder(ids);
         },
-        itemBuilder: (context, i) => Padding(
+         itemBuilder: (context, i) => RepaintBoundary(
           key: ValueKey(notes[i].id),
+          child: Padding(
           padding: const EdgeInsets.only(bottom: 10),
           child: isDesktop
               ? ReorderableDragStartListener(index: i, child: itemBuilder(context, i))
               : picked == null
                   ? itemBuilder(context, i)
                   : ReorderableDelayedDragStartListener(index: i, child: itemBuilder(context, i)),
-        ),
+         )),
       );
     }
     return ListView.separated(
       padding: EdgeInsets.fromLTRB(16, 10 + topInset, 16, 100),
       itemCount: notes.length,
       separatorBuilder: (_, _) => const SizedBox(height: 10),
-      itemBuilder: itemBuilder,
+       itemBuilder: (context, i) => RepaintBoundary(child: itemBuilder(context, i)),
     );
   }
 }
@@ -244,6 +249,7 @@ class NoteCard extends StatelessWidget {
   final PreviewLines previewLines;
   final VoicePreview voicePreview;
   final double fontScale;
+  final bool economy;
 
   /// Null when selection mode is off; otherwise whether the card is checked.
   final bool? checked;
@@ -263,25 +269,32 @@ class NoteCard extends StatelessWidget {
     this.previewLines = PreviewLines.two,
     this.voicePreview = VoicePreview.all,
     this.fontScale = 1.0,    this.checked,
+    this.economy = false,
     this.onLongPress,
     this.onCtrlTap,
   });
 
   @override
   Widget build(BuildContext context) {
+    return _ParsedNotePreview(note: note, builder: (context, parsedLines) {
     final s = Theme.of(context).colorScheme;
     final t = Theme.of(context).textTheme;
-    final lines = noteLines(note.content, note.plainText)
+    final lines = parsedLines
         .where((l) => l.text.isNotEmpty && l.attributes['code-block'] == null)
         .toList();
      final titleLines = List<NoteLine>.of(lines);
      if (note.title.trim().isEmpty && lines.isNotEmpty) lines.removeAt(0);
     final limit = previewLines.lines < 0 ? lines.length : previewLines.lines;
     final shown = previewLines == PreviewLines.titleOnly ? <NoteLine>[] : lines.take(limit).toList();
+    final orderedNumbers = <NoteLine, int>{};
+    var orderedCount = 0;
+    for (final line in shown) {
+      if (line.kind == 'ordered') orderedNumbers[line] = ++orderedCount;
+    }
     final checkItems = lines.where((l) => l.kind == 'checked' || l.kind == 'unchecked').toList();
     final doneCount = checkItems.where((l) => l.kind == 'checked').length;
     final bodyStyle = t.bodyMedium?.copyWith(color: s.onSurfaceVariant, fontSize: 14 * fontScale);
-    final hasCode = noteLines(note.content, note.plainText).any((line) => line.attributes['code-block'] != null);
+    final hasCode = parsedLines.any((line) => line.attributes['code-block'] != null);
     final importantColor = Colors.amber.shade700;
     final background = note.important
         ? Color.alphaBlend(importantColor.withValues(alpha: 0.14), s.surfaceContainerLow)
@@ -296,6 +309,8 @@ class NoteCard extends StatelessWidget {
           : null,
       clipBehavior: Clip.antiAlias,
       child: InkWell(
+        splashFactory: economy ? NoSplash.splashFactory : null,
+        overlayColor: economy ? WidgetStatePropertyAll(Colors.transparent) : null,
         onTap: () {
           if (onCtrlTap != null && HardwareKeyboard.instance.isControlPressed) {
             onCtrlTap!();
@@ -338,11 +353,12 @@ class NoteCard extends StatelessWidget {
                   padding: const EdgeInsets.only(left: 8),
                   child: Tooltip(
                     message: 'Конфликт версий',
-                    child: Icon(Icons.call_split, size: 18, color: s.error),
+                     child: Icon(Icons.call_split, size: 18 * fontScale, color: s.error),
                   ),
                 ),
-              const SizedBox(width: 8),
-              Text(formatShortDate(note.updatedAt), style: t.bodySmall?.copyWith(color: s.outline)),
+              SizedBox(width: 8 * fontScale),
+              Text(formatShortDate(note.updatedAt), style: t.bodySmall?.copyWith(
+                color: s.outline, fontSize: (t.bodySmall?.fontSize ?? 12) * fontScale)),
             ]),
             if (shown.isNotEmpty) ...[
               const SizedBox(height: 6),
@@ -362,7 +378,7 @@ class NoteCard extends StatelessWidget {
                       const SizedBox(width: 6),
                      ] else if (l.kind == 'ordered') ...[
                        Padding(padding: const EdgeInsets.only(right: 6),
-                         child: Text('${lines.take(lines.indexOf(l) + 1).where((item) => item.kind == 'ordered').length}.', style: bodyStyle)),
+                          child: Text('${orderedNumbers[l]}.', style: bodyStyle)),
                      ] else if (l.kind == 'bullet') ...[
                       Padding(
                         padding: EdgeInsets.only(top: 7 * fontScale, left: 4, right: 8),
@@ -380,32 +396,35 @@ class NoteCard extends StatelessWidget {
                 ),
             ],
             if (previewLines.lines >= 0 && lines.length > shown.length)
-              Padding(padding: const EdgeInsets.only(top: 2), child: Tooltip(
+               Padding(padding: EdgeInsets.only(top: 2 * fontScale), child: Tooltip(
                 message: 'В заметке есть продолжение',
                 child: Semantics(label: 'В заметке есть продолжение',
-                  child: Icon(Icons.more_horiz, size: 20, color: s.onSurfaceVariant)),
+                   child: Icon(Icons.more_horiz, size: 20 * fontScale, color: s.onSurfaceVariant)),
               )),
             if (note.isVoice && voice != null && voice!.isNotEmpty) ...[
-              const SizedBox(height: 8),
+               SizedBox(height: 8 * fontScale),
               for (final a in voice!.take(voicePreview.count))
                 Padding(
-                  padding: const EdgeInsets.only(bottom: 6),
+                   padding: EdgeInsets.only(bottom: 6 * fontScale),
                   child: VoicePlayer(
                     attachment: a,
                     svc: voiceService!,
                     remoteHeld: false,
                     compact: true,
+                    fontScale: fontScale,
                   ),
                 ),
               if (voice!.length > voicePreview.count)
-                Text(voicePreview.count == 0 ? 'Записей: ${voice!.length}' : 'Ещё записей: ${voice!.length - voicePreview.count}',
-                  style: t.bodySmall?.copyWith(color: s.onSurfaceVariant)),
+                 Text(voicePreview.count == 0 ? 'Записей: ${voice!.length}' : 'Ещё записей: ${voice!.length - voicePreview.count}',
+                   style: t.bodySmall?.copyWith(color: s.onSurfaceVariant,
+                     fontSize: (t.bodySmall?.fontSize ?? 12) * fontScale)),
             ] else if (note.isVoice) ...[
-              const SizedBox(height: 4),
+               SizedBox(height: 4 * fontScale),
               Row(children: [
-                Icon(Icons.mic, size: 14, color: s.outline),
-                const SizedBox(width: 4),
-                Text('Голосовая заметка', style: t.labelSmall?.copyWith(color: s.outline)),
+                 Icon(Icons.mic, size: 14 * fontScale, color: s.outline),
+                 SizedBox(width: 4 * fontScale),
+                 Text('Голосовая заметка', style: t.labelSmall?.copyWith(color: s.outline,
+                   fontSize: (t.labelSmall?.fontSize ?? 11) * fontScale)),
               ]),
             ],
             if (note.important && checkItems.isNotEmpty && previewLines != PreviewLines.titleOnly) ...[
@@ -413,7 +432,8 @@ class NoteCard extends StatelessWidget {
               Row(children: [
                  Icon(Icons.checklist, size: 14 * fontScale, color: s.outline),
                 const SizedBox(width: 4),
-                Text('$doneCount из ${checkItems.length}', style: t.labelSmall?.copyWith(color: s.outline)),
+                 Text('$doneCount из ${checkItems.length}', style: t.labelSmall?.copyWith(color: s.outline,
+                   fontSize: (t.labelSmall?.fontSize ?? 11) * fontScale)),
               ]),
             ],
             if (hasCode) ...[
@@ -442,9 +462,10 @@ class NoteCard extends StatelessWidget {
                   const SizedBox(width: 8),
                 ] else if (checkItems.isNotEmpty && previewLines != PreviewLines.titleOnly) ...[
                   Icon(Icons.checklist, size: 14 * fontScale, color: s.outline),
-                  const SizedBox(width: 4),
-                  Text('$doneCount из ${checkItems.length}', style: t.labelSmall?.copyWith(color: s.outline)),
-                  const SizedBox(width: 8),
+                 SizedBox(width: 4 * fontScale),
+                 Text('$doneCount из ${checkItems.length}', style: t.labelSmall?.copyWith(color: s.outline,
+                   fontSize: (t.labelSmall?.fontSize ?? 11) * fontScale)),
+                 SizedBox(width: 8 * fontScale),
                 ],
                 Expanded(child: folderName == null ? const SizedBox.shrink() : Text(folderName!,
                   textAlign: TextAlign.right, maxLines: 1, overflow: TextOverflow.ellipsis,
@@ -455,6 +476,42 @@ class NoteCard extends StatelessWidget {
         ),
       ),
     );
+    });
   }
+}
+
+/// Cache only while this card is mounted. Metadata changes and inherited theme
+/// changes do not invalidate document parsing; source text changes always do,
+/// even when a sync/import preserves the note's timestamp.
+class _ParsedNotePreview extends StatefulWidget {
+  final Note note;
+  final Widget Function(BuildContext, List<NoteLine>) builder;
+  const _ParsedNotePreview({required this.note, required this.builder});
+
+  @override
+  State<_ParsedNotePreview> createState() => _ParsedNotePreviewState();
+}
+
+class _ParsedNotePreviewState extends State<_ParsedNotePreview> {
+  late List<NoteLine> _lines;
+
+  @override
+  void initState() {
+    super.initState();
+    _parse();
+  }
+
+  void _parse() => _lines = noteLines(widget.note.content, widget.note.plainText);
+
+  @override
+  void didUpdateWidget(_ParsedNotePreview oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.note.content != widget.note.content || oldWidget.note.plainText != widget.note.plainText) {
+      _parse();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.builder(context, _lines);
 }
 

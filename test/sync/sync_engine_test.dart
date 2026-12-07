@@ -30,6 +30,71 @@ void main() {
     expect(b.store.listNotes().map((n) => n.title).toSet(), {'n0', 'n1', 'n2', 'n3', 'n4'});
   });
 
+  test('offline folder creation above local limit keeps all synced folders', () async {
+    for (var i = 0; i < 11; i++) {
+      a.store.createFolder('A$i');
+      b.store.createFolder('B$i');
+    }
+    await syncPair(a, b);
+    expect(a.store.listFolders(), hasLength(22));
+    expect(b.store.listFolders(), hasLength(22));
+    expect(() => a.store.createFolder('Ещё'), throwsStateError);
+    expect(() => b.store.createFolder('Ещё'), throwsStateError);
+    final (sa, sb) = await syncPair(a, b);
+    expect(sa.sent + sb.sent, 0);
+  });
+
+  test('malformed document cannot apply a partially decoded batch', () async {
+    final existing = b.store.createNote(title: 'Сохранить');
+    a.store.createNote(title: 'Валидная');
+    final malformed = a.store.createNote(title: 'Повреждённая', content: '{}');
+    final cursor = b.store.getPeer(a.id)!.recvCursor;
+    await expectLater(syncPair(a, b), throwsA(anything));
+    expect(b.store.listNotes().map((n) => n.id), [existing.id]);
+    expect(b.store.getPeer(a.id)!.recvCursor, cursor);
+    a.store.updateNote(malformed.id, content: '[{"insert":"Исправлено\\n"}]');
+    await syncPair(a, b);
+    expect(b.store.listNotes(), hasLength(3));
+  });
+
+  test('unsupported folder capability fails before any notes are applied', () async {
+    final folder = a.store.createFolder('Работа');
+    a.store.createNote(title: 'Не передавать', folderId: folder.id);
+    await expectLater(syncPair(a, b, capabilitiesB: const {}), throwsA(isA<SyncProtocolException>()));
+    expect(b.store.listNotes(), isEmpty);
+    expect(b.store.listFolders(), isEmpty);
+    expect(a.store.listNotes().single.folderId, folder.id);
+  });
+
+  test('unsupported initiator cannot apply notes in either direction', () async {
+    a.store.createNote(title: 'A');
+    b.store.createNote(title: 'B');
+    await expectLater(syncPair(a, b, capabilitiesA: const {}), throwsA(isA<SyncProtocolException>()));
+    expect(a.store.listNotes().single.title, 'A');
+    expect(b.store.listNotes().single.title, 'B');
+    // An upgrade must resume normally; a rejected handshake must not advance
+    // either receive cursor or require pairing the devices again.
+    await syncPair(a, b);
+    expect(a.store.listNotes(), hasLength(2));
+    expect(b.store.listNotes(), hasLength(2));
+  });
+
+  test('concurrent folder move and text edit keep both versions on both peers', () async {
+    final folder = a.store.createFolder('Работа');
+    final note = a.store.createNote(title: 'Начало');
+    await syncPair(a, b);
+    a.store.moveToFolder([note.id], folder.id);
+    b.store.updateNote(note.id, title: 'Изменённый текст');
+    await syncPair(a, b);
+    for (final device in [a, b]) {
+      final versions = [device.store.getNote(note.id)!, ...device.store.conflictsFor(note.id).map((c) => c.other)];
+      expect(versions.any((n) => n.folderId == folder.id), isTrue);
+      expect(versions.any((n) => n.title == 'Изменённый текст'), isTrue);
+    }
+    final (sa, sb) = await syncPair(a, b);
+    expect(sa.sent + sb.sent, 0);
+  });
+
   test('two-way and only changed notes are transmitted', () async {
     final n1 = a.store.createNote(title: 'from A');
     b.store.createNote(title: 'from B');

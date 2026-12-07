@@ -108,11 +108,12 @@ class _NoteVibeAppState extends ConsumerState<NoteVibeApp> {
 
   @override
   Widget build(BuildContext context) {
+    final economy = ref.watch(performanceModeProvider) == PerformanceMode.economy;
     return MaterialApp(
       title: 'NoteVibe',
       debugShowCheckedModeBanner: false,
-      theme: AppTheme.light(),
-      darkTheme: AppTheme.dark(),
+      theme: AppTheme.light(economy: economy),
+      darkTheme: AppTheme.dark(economy: economy),
       themeMode: ref.watch(themeModeProvider),
       locale: const Locale('ru'),
       supportedLocales: const [Locale('ru'), Locale('en')],
@@ -123,7 +124,9 @@ class _NoteVibeAppState extends ConsumerState<NoteVibeApp> {
         FlutterQuillLocalizations.delegate,
       ],
       home: const HomeScreen(),
-      builder: (context, child) => Stack(children: [Column(children: [
+      builder: (context, child) => MediaQuery(
+        data: MediaQuery.of(context).copyWith(disableAnimations: economy),
+        child: Stack(children: [Column(children: [
         const VaultSaveStatus(),
         Expanded(child: child ?? const SizedBox.shrink()),
       ]),
@@ -136,6 +139,7 @@ class _NoteVibeAppState extends ConsumerState<NoteVibeApp> {
             } catch (_) { /* Keep locked if pending changes could not be saved. */ }
           }))),
       ]),
+      ),
     );
   }
 }

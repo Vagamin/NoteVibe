@@ -5,6 +5,28 @@ import 'version_vector.dart';
 /// Empty Quill document in Delta JSON form.
 const emptyDeltaJson = '[{"insert":"\\n"}]';
 
+/// Validate a stored document, not an editing delta (retain/delete operations
+/// need a base document and must never be accepted as standalone contents).
+/// Unknown formatting and embed types are preserved for forward compatibility.
+void validateDocumentDelta(String content) {
+  final document = jsonDecode(content);
+  if (document is! List) throw const FormatException('Содержимое заметки должно быть списком операций Delta');
+  for (final operation in document) {
+    if (operation is! Map<String, dynamic> || !operation.containsKey('insert') ||
+        operation.containsKey('retain') || operation.containsKey('delete')) {
+      throw const FormatException('Недопустимая операция документа Delta');
+    }
+    final insert = operation['insert'];
+    if (insert is! String && (insert is! Map<String, dynamic> || insert.length != 1)) {
+      throw const FormatException('Вставка Delta должна содержать текст или один объект');
+    }
+    final attributes = operation['attributes'];
+    if (attributes != null && attributes is! Map<String, dynamic>) {
+      throw const FormatException('Атрибуты Delta должны быть объектом');
+    }
+  }
+}
+
 /// One line of a note as shown in the list preview.
 class NoteLine {
   final String text;
@@ -199,8 +221,7 @@ class Note {
 
   static Note fromWire(Map<String, dynamic> m) {
     final content = m['content'] as String? ?? emptyDeltaJson;
-    // Validate the delta is well-formed JSON to avoid storing garbage.
-    jsonDecode(content);
+    validateDocumentDelta(content);
     final trs = (m['trs'] as num?)?.toInt() ?? 0;
     return Note(
       id: m['id'] as String,

@@ -32,6 +32,7 @@ class NoteStore {
   final String deviceId;
   final DateTime Function() _now;
   final _changes = StreamController<void>.broadcast(sync: true);
+  final _noteChanges = StreamController<void>.broadcast(sync: true);
   static const _uuid = Uuid();
 
   NoteStore._(this._db, this.deviceId, this._now, [this._ownsDatabase = true]);
@@ -65,8 +66,13 @@ class NoteStore {
   /// Emits whenever notes, conflicts or peers change.
   Stream<void> get changes => _changes.stream;
 
+  /// Document, folder, attachment and conflict changes only. The full [changes]
+  /// stream remains the persistence signal, including peer/file-holder updates.
+  Stream<void> get noteChanges => _noteChanges.stream;
+
   void dispose() {
     _changes.close();
+    _noteChanges.close();
     if (_ownsDatabase) _db.close();
   }
 
@@ -82,7 +88,8 @@ class NoteStore {
     }
   }
 
-  void _notify() {
+  void _notify({bool notes = true}) {
+    if (notes && !_noteChanges.isClosed) _noteChanges.add(null);
     if (!_changes.isClosed) _changes.add(null);
   }
 
@@ -91,6 +98,32 @@ class NoteStore {
   /// Folder records use the existing versioned change log, conflict handling,
   /// encrypted storage and backup transport, including deletion tombstones.
   List<Note> listFolders() => _listWhere("deleted = 0 AND kind = 'folder'", query: '', order: 'title COLLATE NOCASE, id');
+
+  /// A lightweight existence query: board navigation must not load document
+  /// contents merely to decide whether the unfiled board is visible.
+  bool hasUnfiledNotes() => _db.select('''
+    SELECT 1 FROM notes n
+    WHERE n.deleted = 0 AND n.archived = 0 AND n.trashed_at IS NULL
+      AND n.kind != 'folder'
+      AND NOT EXISTS (
+        SELECT 1 FROM notes f
+        WHERE f.id = n.folder_id AND f.kind = 'folder' AND f.deleted = 0
+      )
+    LIMIT 1
+  ''').isNotEmpty;
+
+  /// Active-note counts without loading documents or version vectors.
+  /// Empty key represents notes without a live folder, including tombstones.
+  Map<String, int> folderNoteCounts() => {
+    for (final row in _db.select('''
+      SELECT COALESCE(f.id, '') AS folder, COUNT(*) AS total
+      FROM notes n
+      LEFT JOIN notes f ON f.id = n.folder_id AND f.kind = 'folder' AND f.deleted = 0
+      WHERE n.deleted = 0 AND n.archived = 0 AND n.trashed_at IS NULL
+        AND n.kind != 'folder'
+      GROUP BY COALESCE(f.id, '')
+    ''')) row['folder'] as String: row['total'] as int,
+  };
 
   Note createFolder(String name) {
     final title = name.trim();
@@ -899,7 +932,7 @@ class NoteStore {
       'ON CONFLICT(device_id) DO UPDATE SET name=excluded.name, public_key=excluded.public_key',
       [deviceId, name, base64Encode(publicKey), _now().millisecondsSinceEpoch],
     );
-    _notify();
+    _notify(notes: false);
   }
 
   void updatePeerSeen(String deviceId, {String? address, int? port, bool synced = false}) {
@@ -908,13 +941,13 @@ class NoteStore {
       '${synced ? ', last_sync = ${_now().millisecondsSinceEpoch}' : ''} WHERE device_id = ?',
       [address, port, deviceId],
     );
-    if (synced) _notify();
+    if (synced) _notify(notes: false);
   }
 
   void removePeer(String deviceId) {
     _db.execute('DELETE FROM peers WHERE device_id = ?', [deviceId]);
     _db.execute('DELETE FROM file_holders WHERE device_id = ?', [deviceId]);
-    _notify();
+    _notify(notes: false);
   }
 
   /// Replaces the set of files that [deviceId] reports as stored locally.
@@ -925,7 +958,7 @@ class NoteStore {
         _db.execute('INSERT OR IGNORE INTO file_holders (sha256, device_id) VALUES (?, ?)', [h, deviceId]);
       }
     });
-    _notify();
+    _notify(notes: false);
   }
 
   /// Other paired devices that reported having the file [sha256].

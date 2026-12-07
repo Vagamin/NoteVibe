@@ -299,6 +299,7 @@ class _RecordingTile extends ConsumerWidget {
             svc: svc,
             remoteHeld: remoteHeld,
             onDownload: () => svc.download(attachment),
+            fontScale: ref.watch(noteFontSizeProvider).scale,
           ),
           ),
         ),

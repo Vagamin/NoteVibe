@@ -82,7 +82,7 @@ class _UpdateCardState extends State<UpdateCard> with WidgetsBindingObserver {
       final abi = Platform.isAndroid ? await UpdateService.androidAbi() : '';
       final asset = UpdateService.pickAsset(r, abi: abi);
       if (!mounted) return;
-      final newer = UpdateService.isNewer(r.version, appVersion);
+      final newer = UpdateService.isNewer(r.version, appReleaseVersion);
       setState(() {
         _release = r;
         _asset = asset;
@@ -122,7 +122,7 @@ class _UpdateCardState extends State<UpdateCard> with WidgetsBindingObserver {
       // Recheck at install time: the settings page may have stayed open while
       // newer releases were published. Updates are full packages, not patches.
       final latest = await UpdateService.fetchLatest();
-      if (!UpdateService.isNewer(latest.version, appVersion)) {
+      if (!UpdateService.isNewer(latest.version, appReleaseVersion)) {
         if (mounted) setState(() => _phase = _Phase.upToDate);
         return;
       }

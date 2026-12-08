@@ -113,7 +113,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with WidgetsBindingObse
     store.setSetting('updates_last_check', '$now');
     try {
       final release = await UpdateService.fetchLatest().timeout(const Duration(seconds: 20));
-      if (!mounted || store.getSetting('updates_auto') == 'false' || !UpdateService.isNewer(release.version, appVersion) || _notifiedVersion == release.version) return;
+      if (!mounted || store.getSetting('updates_auto') == 'false' || !UpdateService.isNewer(release.version, appReleaseVersion) || _notifiedVersion == release.version) return;
       _notifiedVersion = release.version;
       setState(() { _availableUpdate = release.version; _availableRelease = release; });
     } catch (_) {

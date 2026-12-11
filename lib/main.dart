@@ -125,7 +125,7 @@ class _NoteVibeAppState extends ConsumerState<NoteVibeApp> {
       ],
       home: const HomeScreen(),
       builder: (context, child) => MediaQuery(
-        data: MediaQuery.of(context).copyWith(disableAnimations: economy),
+        data: MediaQuery.of(context).copyWith(disableAnimations: economy || MediaQuery.of(context).disableAnimations),
         child: Stack(children: [Column(children: [
         const VaultSaveStatus(),
         Expanded(child: child ?? const SizedBox.shrink()),

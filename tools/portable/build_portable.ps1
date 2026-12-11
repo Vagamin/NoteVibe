@@ -5,6 +5,9 @@ $ErrorActionPreference = 'Stop'
 $root = Resolve-Path "$PSScriptRoot\..\.."
 Set-Location $root
 
+dart run tools/generate_app_version.dart --check
+if ($LASTEXITCODE -ne 0) { throw 'Version metadata is stale' }
+
 $version = (Select-String -Path pubspec.yaml -Pattern '^version:\s*([^+\s]+)').Matches[0].Groups[1].Value
 if (-not $SkipFlutterBuild) {
     flutter build windows --release

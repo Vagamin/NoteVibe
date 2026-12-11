@@ -61,21 +61,21 @@ class UpdateService {
 
   static const _channel = MethodChannel('notevibe/update');
 
-  static Future<Release> fetchLatest() async {
+  static Future<Release> fetchLatest({Uri? endpoint, Duration budget = const Duration(seconds: 20)}) async {
     if (demo) {
       return const Release(version: '99.0.0',
       notes: 'ДЕМО обновления. Скачивание и замена EXE отключены. Можно проверить переход, повтор после 504 и подтверждение перезапуска.',
       pageUrl: 'https://github.com/Vagamin/NoteVibe/releases',
       assets: [ReleaseAsset(name: 'NoteVibe.exe', url: 'https://example.invalid/demo', size: 3)]);
     }
-    final deadline = DateTime.now().add(const Duration(seconds: 20));
+    final deadline = DateTime.now().add(budget);
     for (var attempt = 0; ; attempt++) {
       try {
         final remaining = deadline.difference(DateTime.now());
         if (remaining <= Duration.zero) {
           throw const UpdateException('Проверка обновлений превысила допустимое время.', retryable: true);
         }
-        return await _fetchLatestOnce().timeout(remaining);
+        return await _fetchLatestOnce(endpoint: endpoint, budget: remaining);
       } on UpdateException catch (error) {
         if (!error.retryable || attempt >= 2) rethrow;
         final delay = Duration(seconds: 2 * (attempt + 1));
@@ -94,11 +94,12 @@ class UpdateService {
     }
   }
 
-  static Future<Release> _fetchLatestOnce() async {
+  static Future<Release> _fetchLatestOnce({Uri? endpoint, required Duration budget}) async {
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 15);
     try {
+      return await (() async {
       final req = await client
-          .getUrl(Uri.parse('https://api.github.com/repos/$updateRepo/releases/latest'));
+          .getUrl(endpoint ?? Uri.parse('https://api.github.com/repos/$updateRepo/releases/latest'));
       req.headers
         ..set(HttpHeaders.cacheControlHeader, 'no-cache')
         ..set(HttpHeaders.acceptHeader, 'application/vnd.github+json')
@@ -113,6 +114,7 @@ class UpdateService {
         throw UpdateException('Проверка списка релизов: api.github.com ответил кодом ${res.statusCode}.${temporary ? ' Сервис временно недоступен; это не ошибка файла обновления.' : ''}', retryable: temporary);
       }
       return Release.fromJson(jsonDecode(body) as Map<String, dynamic>);
+      })().timeout(budget);
     } on SocketException {
       throw const UpdateException('Нет доступа к GitHub. Проверьте интернет.', retryable: true);
     } on TimeoutException {

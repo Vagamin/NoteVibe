@@ -2,16 +2,44 @@ import 'dart:io';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app_version.dart';
 import '../../update/update_service.dart';
+import '../../update/windows_restart.dart';
+import '../providers.dart';
 
 enum _Phase { idle, checking, upToDate, available, downloading, failed }
+
+/// Boundaries for the Windows update flow; production uses the standard
+/// release source, downloader and launcher.
+class WindowsUpdateActions {
+  final Future<Release> Function() fetchLatest;
+  final String? Function() launcherPath;
+  final Future<File> Function(ReleaseAsset, void Function(double), void Function(String)) download;
+  final Future<String> Function(File, String) prepare;
+  final Future<void> Function(String) launch;
+  final void Function(int) exitApp;
+
+  const WindowsUpdateActions({
+    this.fetchLatest = UpdateService.fetchLatest,
+    this.launcherPath = UpdateService.windowsLauncherPath,
+    this.download = _downloadWindowsUpdate,
+    this.prepare = UpdateService.replaceWindowsLauncher,
+    this.launch = UpdateService.launchWindows,
+    this.exitApp = exit,
+  });
+}
+
+Future<File> _downloadWindowsUpdate(ReleaseAsset asset, void Function(double) progress,
+    void Function(String) status) async =>
+    UpdateService.download(asset, await UpdateService.downloadDir(), progress, onStatus: status);
 
 /// "Проверить обновления" block for the settings screen. Works on Android and Windows.
 class UpdateCard extends StatefulWidget {
   final Release? initialRelease;
-  const UpdateCard({super.key, this.initialRelease});
+  final WindowsUpdateActions windowsActions;
+  const UpdateCard({super.key, this.initialRelease, this.windowsActions = const WindowsUpdateActions()});
 
   @override
   State<UpdateCard> createState() => _UpdateCardState();
@@ -78,7 +106,7 @@ class _UpdateCardState extends State<UpdateCard> with WidgetsBindingObserver {
       _downloadStatus = null;
     });
     try {
-      final r = await UpdateService.fetchLatest();
+      final r = await (Platform.isWindows ? widget.windowsActions.fetchLatest() : UpdateService.fetchLatest());
       final abi = Platform.isAndroid ? await UpdateService.androidAbi() : '';
       final asset = UpdateService.pickAsset(r, abi: abi);
       if (!mounted) return;
@@ -121,7 +149,8 @@ class _UpdateCardState extends State<UpdateCard> with WidgetsBindingObserver {
     try {
       // Recheck at install time: the settings page may have stayed open while
       // newer releases were published. Updates are full packages, not patches.
-      final latest = await UpdateService.fetchLatest();
+      final windows = widget.windowsActions;
+      final latest = await (Platform.isWindows ? windows.fetchLatest() : UpdateService.fetchLatest());
       if (!UpdateService.isNewer(latest.version, appReleaseVersion)) {
         if (mounted) setState(() => _phase = _Phase.upToDate);
         return;
@@ -148,8 +177,8 @@ class _UpdateCardState extends State<UpdateCard> with WidgetsBindingObserver {
           setState(() => _phase = _Phase.available);
         }
       } else {
-        final launcher = UpdateService.windowsLauncherPath();
-        final file = await UpdateService.download(asset, await UpdateService.downloadDir(), _onProgress, onStatus: _onDownloadStatus);
+        final launcher = windows.launcherPath();
+        final file = await windows.download(asset, _onProgress, _onDownloadStatus);
         if (!mounted) return;
         if (launcher == null) {
         if (mounted) {
@@ -173,9 +202,28 @@ class _UpdateCardState extends State<UpdateCard> with WidgetsBindingObserver {
             content: Text('ДЕМО завершено. В обычной сборке сейчас произошёл бы перезапуск. EXE не изменён.')));
           return;
         }
-        final updatedLauncher = await UpdateService.replaceWindowsLauncher(file, launcher);
-        await UpdateService.launchWindows(updatedLauncher);
-        exit(0);
+        final services = ProviderScope.containerOf(context).read(servicesProvider);
+        await restartWindowsSafely(
+          flush: services.flush,
+          prepare: () => windows.prepare(file, launcher),
+          close: services.close,
+          launch: (path) async {
+            try {
+              await windows.launch(path);
+            } catch (e) {
+              // The store is already closed: do not return to an editable UI.
+              if (mounted) {
+                await showDialog<void>(context: context, barrierDismissible: false,
+                  builder: (c) => PopScope(canPop: false, child: AlertDialog(
+                    title: const Text('Запустите NoteVibe вручную'),
+                    content: Text('Данные сохранены. Не удалось запустить обновление: $e\n\nФайл: $path'),
+                    actions: [TextButton(onPressed: () => Navigator.pop(c), child: const Text('Закрыть'))],
+                  )));
+              }
+            }
+          },
+        );
+        windows.exitApp(0);
       }
     } on UpdateException catch (e) {
       if (mounted) {

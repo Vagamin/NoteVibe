@@ -46,6 +46,10 @@ android {
     }
 
     buildTypes {
+        getByName("profile") {
+            // Profiling must never replace the user's installed application.
+            applicationIdSuffix = ".profile"
+        }
         release {
             // Release builds use the private key from android/key.properties.
             // Without that file they fall back to the debug key (local testing only).

@@ -186,22 +186,19 @@ final storeProvider = Provider<NoteStore>((ref) => ref.watch(servicesProvider).s
 final syncProvider = Provider<SyncService>((ref) => ref.watch(servicesProvider).sync);
 
 /// Ticks on every store change, so dependent providers re-query.
-final storeChangesProvider = StreamProvider<int>((ref) async* {
+final storeChangesProvider = StreamProvider<int>((ref) => _storeRevisions(ref.watch(storeProvider).changes));
+
+Stream<int> _storeRevisions(Stream<void> changes) => Stream<int>.multi((events) {
   var i = 0;
-  yield i;
-  await for (final _ in ref.watch(storeProvider).changes) {
-    yield ++i;
-  }
+  // Subscribe before publishing the initial value: an async* initial yield
+  // leaves a gap in which the first edit can be silently missed.
+  final subscription = changes.listen((_) => events.add(++i));
+  events.add(i);
+  events.onCancel = subscription.cancel;
 });
 
 /// UI document revisions exclude device and file availability updates.
-final noteChangesProvider = StreamProvider<int>((ref) async* {
-  var i = 0;
-  yield i;
-  await for (final _ in ref.watch(storeProvider).noteChanges) {
-    yield ++i;
-  }
-});
+final noteChangesProvider = StreamProvider<int>((ref) => _storeRevisions(ref.watch(storeProvider).noteChanges));
 
 /// Share one folder query across the current and adjacent boards.
 final foldersProvider = Provider<List<Note>>((ref) {
@@ -249,16 +246,20 @@ class FolderSelection extends Notifier<String?> {
     final store = ref.watch(storeProvider);
     final id = store.getSetting('last_folder');
     if (id == null || id == '@all') return null;
-    if (id.isEmpty || ref.watch(foldersProvider).any((f) => f.id == id)) return id;
+    if (id.isEmpty) return id;
+    final folder = store.getNote(id);
+    if (folder != null && folder.kind == 'folder' && !folder.deleted) return id;
     // Deleted (including remotely deleted) folders resolve consistently to
     // unfiled on every layout and remain there after the next restart.
     store.setSetting('last_folder', '');
     return '';
   }
   void select(String? id) {
-    if (id != null && id.isNotEmpty &&
-        !ref.read(foldersProvider).any((f) => f.id == id)) {
-      id = '';
+    if (id != null && id.isNotEmpty) {
+      // A folder can have been created in this event turn, before the async
+      // revision provider has refreshed its shared folder snapshot.
+      final folder = ref.read(storeProvider).getNote(id);
+      if (folder == null || folder.kind != 'folder' || folder.deleted) id = '';
     }
     ref.read(storeProvider).setSetting('last_folder', id ?? '@all');
     state = id;
@@ -287,7 +288,7 @@ final notesProvider = Provider<List<Note>>((ref) {
   final store = ref.watch(storeProvider);
   final query = ref.watch(searchQueryProvider);
   final folder = ref.watch(folderSelectionProvider);
-  final notes = store.listNotes(
+  final notes = query.trim().isEmpty ? ref.watch(_boardSourceProvider) : store.listNotes(
         query: query,
         manual: ref.watch(manualOrderProvider),
        );

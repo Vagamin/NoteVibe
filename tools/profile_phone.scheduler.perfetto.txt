@@ -1,0 +1,19 @@
+# First smooth phase, with scheduler events to classify queueBuffer time.
+buffers {
+  size_kb: 65536
+  fill_policy: DISCARD
+}
+duration_ms: 40000
+data_sources {
+  config {
+    name: "linux.ftrace"
+    ftrace_config {
+      atrace_categories: "gfx"
+      atrace_apps: "com.notevibe.notevibe.profile"
+      ftrace_events: "sched/sched_switch"
+      ftrace_events: "sched/sched_waking"
+      buffer_size_kb: 2048
+      drain_period_ms: 50
+    }
+  }
+}

@@ -310,7 +310,8 @@ class NoteCard extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         splashFactory: economy ? NoSplash.splashFactory : null,
-        overlayColor: economy ? WidgetStatePropertyAll(Colors.transparent) : null,
+        overlayColor: economy ? WidgetStateProperty.resolveWith((states) =>
+          states.contains(WidgetState.focused) ? s.primary.withValues(alpha: 0.12) : Colors.transparent) : null,
         onTap: () {
           if (onCtrlTap != null && HardwareKeyboard.instance.isControlPressed) {
             onCtrlTap!();

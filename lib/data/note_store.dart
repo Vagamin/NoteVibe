@@ -33,6 +33,7 @@ class NoteStore {
   final DateTime Function() _now;
   final _changes = StreamController<void>.broadcast(sync: true);
   final _noteChanges = StreamController<void>.broadcast(sync: true);
+  final _persistenceChanges = StreamController<void>.broadcast(sync: true);
   static const _uuid = Uuid();
 
   NoteStore._(this._db, this.deviceId, this._now, [this._ownsDatabase = true]);
@@ -66,13 +67,18 @@ class NoteStore {
   /// Emits whenever notes, conflicts or peers change.
   Stream<void> get changes => _changes.stream;
 
+  /// Every durable mutation, including local-only preferences (no UI/sync echo).
+  Stream<void> get persistenceChanges => _persistenceChanges.stream;
+
   /// Document, folder, attachment and conflict changes only. The full [changes]
-  /// stream remains the persistence signal, including peer/file-holder updates.
+  /// stream also includes peer/file-holder updates; preferences use
+  /// [persistenceChanges] only.
   Stream<void> get noteChanges => _noteChanges.stream;
 
   void dispose() {
     _changes.close();
     _noteChanges.close();
+    _persistenceChanges.close();
     if (_ownsDatabase) _db.close();
   }
 
@@ -89,6 +95,7 @@ class NoteStore {
   }
 
   void _notify({bool notes = true}) {
+    _persist();
     if (notes && !_noteChanges.isClosed) _noteChanges.add(null);
     if (!_changes.isClosed) _changes.add(null);
   }
@@ -129,6 +136,10 @@ class NoteStore {
     final title = name.trim();
     if (title.isEmpty || title.length > 80) throw ArgumentError('Название папки: от 1 до 80 символов');
     return createNote(title: title, kind: 'folder');
+  }
+
+  void _persist() {
+    if (!_persistenceChanges.isClosed) _persistenceChanges.add(null);
   }
 
   void moveToFolder(Iterable<String> ids, String? folderId) {
@@ -322,20 +333,29 @@ class NoteStore {
   }
 
   /// Sets or clears the importance flag. It is a regular edit, so it syncs.
-  void setImportant(String id, bool value) {
-    _tx(() {
-      final cur = getNote(id);
-      if (cur == null || cur.deleted || cur.important == value) return;
-      final next = cur.copyWith(
-        important: value,
-        updatedAt: _now(),
-        version: cur.version.increment(deviceId),
-        lastDevice: deviceId,
-      );
-      final seq = _appendLog(id, 'upsert', next.version, deviceId);
-      _writeNote(next, seq);
+  void setImportant(String id, bool value) => setImportantBatch([id], value);
+
+  /// One transaction and one persistence/UI/sync signal for the whole action.
+  /// Unchanged, missing and deleted records do not produce new versions.
+  void setImportantBatch(Iterable<String> ids, bool value) {
+    final changed = _tx(() {
+      var changed = false;
+      for (final id in ids.toSet()) {
+        final cur = getNote(id);
+        if (cur == null || cur.deleted || cur.important == value) continue;
+        final next = cur.copyWith(
+          important: value,
+          updatedAt: _now(),
+          version: cur.version.increment(deviceId),
+          lastDevice: deviceId,
+        );
+        final seq = _appendLog(id, 'upsert', next.version, deviceId);
+        _writeNote(next, seq);
+        changed = true;
+      }
+      return changed;
     });
-    _notify();
+    if (changed) _notify();
   }
 
   int _appendLog(String noteId, String op, VersionVector vv, String device) {
@@ -430,10 +450,14 @@ class NoteStore {
         }
       }
       final notes = <Note>[];
+      final importedIds = {for (final item in items) item.note.id: _uuid.v4()};
+      final folderIds = {for (final item in items) if (item.note.kind == 'folder') item.note.id};
+      if (importedIds.length != items.length) throw const FormatException('Повторяющиеся ID заметок');
       var position = _db.select('SELECT COALESCE(MIN(position), 0) FROM notes WHERE deleted = 0').first.values.first as int;
       for (final item in items) {
         final source = item.note;
-        if (source.deleted || (!backup && source.trashedAt != null) || !const ['text', 'voice'].contains(source.kind) ||
+        if (source.deleted || (!backup && source.trashedAt != null) ||
+            !(backup ? const ['text', 'voice', 'folder'] : const ['text', 'voice']).contains(source.kind) ||
             source.content.length > 4 * 1024 * 1024 || source.title.length > 10000 || item.attachments.length > 100) {
           throw const FormatException('Некорректная передаваемая заметка');
         }
@@ -445,10 +469,11 @@ class NoteStore {
         }
         final plain = ops.map((op) => op['insert'] as String).join();
         final now = _now();
-        final note = Note(id: _uuid.v4(), title: source.title, content: source.content,
+        final note = Note(id: importedIds[source.id]!, title: source.title, content: source.content,
           plainText: plain, createdAt: now, updatedAt: now,
           version: VersionVector.empty.increment(deviceId), lastDevice: deviceId,
           kind: source.kind, position: --position,
+          folderId: backup && source.kind != 'folder' && folderIds.contains(source.folderId) ? importedIds[source.folderId] : null,
           important: backup && source.important, archived: backup && source.archived,
           trashedAt: backup ? source.trashedAt : null);
         final seq = _appendLog(note.id, 'upsert', note.version, deviceId);
@@ -479,10 +504,28 @@ class NoteStore {
   Future<void> copyDatabase(Database destination) => _db.backup(destination).drain<void>();
 
   /// Saves a local edit. Returns the updated note, or null if nothing changed.
-  Note? updateNote(String id, {String? title, String? content, String? plainText}) {
+  Note? updateNote(String id, {String? title, String? content, String? plainText, Note? base,
+    List<Attachment>? baseAttachments}) {
     final result = _tx(() {
       final cur = getNote(id);
       if (cur == null) throw StateError('Note $id not found');
+      if (base != null && base.version.compare(cur.version) != VvOrder.equal) {
+        if (base.id != id) throw ArgumentError('Неверная исходная заметка');
+        final edit = base.copyWith(title: title, content: content, plainText: plainText,
+          updatedAt: _now(), version: base.version.merge(cur.version).increment(deviceId),
+          lastDevice: deviceId, deleted: false);
+        // A delayed local save is not based on the new store version. Preserve
+        // that version explicitly, even if its vector already contains edits
+        // made on this device (incrementing the old vector could be dominated).
+        if (!cur.deleted && (!edit.sameDataAs(cur) || baseAttachments != null)) {
+          _db.execute('INSERT OR IGNORE INTO conflicts (note_id, loser_key, payload, detected) VALUES (?, ?, ?, ?)',
+            [id, conflictKey(cur), jsonEncode({...cur.toWire(),
+              'a': [for (final a in attachmentsFor(id)) a.toWire()]}), _now().millisecondsSinceEpoch]);
+        }
+        _writeNote(edit, _appendLog(id, 'upsert', edit.version, deviceId));
+        if (baseAttachments != null) _applyAttachments(RemoteNote(edit, attachments: baseAttachments));
+        return edit;
+      }
       final next = cur.copyWith(title: title, content: content, plainText: plainText);
       if (next.title == cur.title && next.content == cur.content && !cur.deleted) return null;
       final updated = next.copyWith(
@@ -602,6 +645,7 @@ class NoteStore {
         _rowToNote(r).copyWith(hasConflict: false),
         dismissed: (jsonDecode(r['dismissed'] as String) as List).cast<String>(),
         conflicts: [for (final c in conflictsFor(id)) c.other],
+        conflictAttachments: {for (final c in conflictsFor(id)) if (c.attachments != null) conflictKey(c.other): c.attachments!},
         attachments: attachmentsFor(id),
       ));
     }
@@ -630,16 +674,20 @@ class NoteStore {
     final result = ApplyResult();
     _tx(() {
       for (final rn in batch) {
-        _applyOne(rn, result, peerId);
+        final accepted = _applyOne(rn, result, peerId);
         _importRemoteConflicts(rn);
-        _applyAttachments(rn);
+        if (accepted) _applyAttachments(rn);
       }
       _db.execute(
         'UPDATE peers SET recv_cursor = MAX(recv_cursor, ?) WHERE device_id = ?',
         [newCursor, peerId],
       );
     });
-    if (result.applied > 0 || result.conflicts > 0) _notify();
+    if (result.applied > 0 || result.conflicts > 0) {
+      _notify();
+    } else {
+      _persist();
+    }
     return result;
   }
 
@@ -661,7 +709,7 @@ class NoteStore {
     }
   }
 
-  void _applyOne(RemoteNote rn, ApplyResult result, String peerId) {
+  bool _applyOne(RemoteNote rn, ApplyResult result, String peerId) {
     final remote = rn.note;
     final local = getNote(remote.id);
     final remoteDismissed = rn.dismissed;
@@ -675,7 +723,7 @@ class NoteStore {
       final seq = _appendLog(remote.id, remote.deleted ? 'delete' : 'upsert', remote.version, remote.lastDevice);
       _writeNote(remote, seq, dismissed: remoteDismissed, src: peerId);
       result.applied++;
-      return;
+      return true;
     }
 
     final mergedDismissed = {..._dismissed(remote.id), ...remoteDismissed}.toList();
@@ -688,24 +736,28 @@ class NoteStore {
           _db.execute('UPDATE notes SET dismissed = ? WHERE id = ?', [jsonEncode(mergedDismissed), remote.id]);
         }
         result.ignored++;
-        return;
+        return false;
       case VvOrder.before:
         final seq = _appendLog(remote.id, remote.deleted ? 'delete' : 'upsert', remote.version, remote.lastDevice);
         _writeNote(remote, seq, dismissed: mergedDismissed, src: peerId);
         result.applied++;
-        return;
+        return true;
       case VvOrder.concurrent:
         final merged = local.version.merge(remote.version);
         final remoteWins = _remoteWins(local, remote);
         final winner = remoteWins ? remote : local;
         final loser = remoteWins ? local : remote;
-        final keepLoser = !local.sameDataAs(remote) &&
+        final localAttachments = attachmentsFor(local.id);
+        final sameAttachments = jsonEncode([for (final a in localAttachments) a.toWire()]) ==
+            jsonEncode([for (final a in rn.attachments) a.toWire()]);
+        final keepLoser = (!local.sameDataAs(remote) || !sameAttachments) &&
             !loser.deleted &&
             !mergedDismissed.contains(conflictKey(loser));
         if (keepLoser) {
           _db.execute(
             'INSERT OR IGNORE INTO conflicts (note_id, loser_key, payload, detected) VALUES (?, ?, ?, ?)',
-            [remote.id, conflictKey(loser), jsonEncode(loser.toWire()), _now().millisecondsSinceEpoch],
+            [remote.id, conflictKey(loser), jsonEncode({...loser.toWire(),
+              'a': [for (final a in remoteWins ? localAttachments : rn.attachments) a.toWire()]}), _now().millisecondsSinceEpoch],
           );
           result.conflicts++;
         }
@@ -713,6 +765,7 @@ class NoteStore {
         final seq = _appendLog(remote.id, resolved.deleted ? 'delete' : 'merge', merged, winner.lastDevice);
         _writeNote(resolved, seq, dismissed: mergedDismissed);
         result.applied++;
+        return remoteWins;
     }
   }
 
@@ -725,10 +778,14 @@ class NoteStore {
     final dismissed = _dismissed(rn.note.id);
     for (final alt in rn.conflicts) {
       final key = conflictKey(alt);
-      if (dismissed.contains(key) || alt.sameDataAs(cur)) continue;
+      final files = rn.conflictAttachments[key];
+      // Attachment application follows this import. Comparing against the old
+      // local list here would drop attachment-only alternatives on the receiver.
+      if (dismissed.contains(key) || (files == null && alt.sameDataAs(cur))) continue;
       _db.execute(
         'INSERT OR IGNORE INTO conflicts (note_id, loser_key, payload, detected) VALUES (?, ?, ?, ?)',
-        [alt.id, key, jsonEncode(alt.toWire()), _now().millisecondsSinceEpoch],
+        [alt.id, key, jsonEncode({...alt.toWire(),
+          if (rn.conflictAttachments.containsKey(key)) 'a': [for (final a in rn.conflictAttachments[key]!) a.toWire()]}), _now().millisecondsSinceEpoch],
       );
     }
   }
@@ -804,17 +861,21 @@ class NoteStore {
     if (row.isNotEmpty) touchNote(row.first['note_id'] as String);
   }
 
-  List<Attachment> allAttachments() => _db
+  List<Attachment> allAttachments() => [..._db
       .select('SELECT * FROM attachments ORDER BY created')
-      .map(_rowToAttachment)
-      .toList();
+      .map(_rowToAttachment),
+    for (final c in allConflicts()) ...?c.attachments,
+  ];
 
-  Set<String> allAttachmentHashes() =>
-      _db.select('SELECT DISTINCT sha256 FROM attachments').map((r) => r['sha256'] as String).toSet();
+  Set<String> allAttachmentHashes() => {
+    ..._db.select('SELECT DISTINCT sha256 FROM attachments').map((r) => r['sha256'] as String),
+    for (final c in allConflicts()) for (final a in c.attachments ?? const <Attachment>[]) a.sha256,
+  };
 
   /// Remembers where the user saved a copy of [sha256] (for "open location").
   void setSavedCopy(String sha256, String path) {
     _db.execute('INSERT OR REPLACE INTO saved_copies (sha256, path) VALUES (?, ?)', [sha256, path]);
+    _persist();
   }
 
   String? savedCopyPath(String sha256) {
@@ -834,10 +895,17 @@ class NoteStore {
 
   int get conflictCount => _db.select('SELECT COUNT(*) AS c FROM conflicts').first['c'] as int;
 
+  List<Attachment>? _conflictAttachments(String payload, String noteId) {
+    final map = jsonDecode(payload) as Map<String, dynamic>;
+    if (!map.containsKey('a')) return null;
+    return [for (final a in map['a'] as List) Attachment.fromWire(a as Map<String, dynamic>, noteId: noteId)];
+  }
+
   NoteConflict _rowToConflict(Row r) => NoteConflict(
         id: r['id'] as int,
         noteId: r['note_id'] as String,
         other: Note.fromWire(jsonDecode(r['payload'] as String) as Map<String, dynamic>),
+        attachments: _conflictAttachments(r['payload'] as String, r['note_id'] as String),
         detectedAt: DateTime.fromMillisecondsSinceEpoch(r['detected'] as int),
       );
 
@@ -854,15 +922,13 @@ class NoteStore {
       final now = _now();
       var next = cur.copyWith(version: version, updatedAt: now, lastDevice: deviceId);
       if (choice == ConflictChoice.takeOther) {
-        next = next.copyWith(
-          title: c.other.title,
-          content: c.other.content,
-          plainText: c.other.plainText,
-          deleted: false,
-        );
+        next = c.other.copyWith(version: version, updatedAt: now, lastDevice: deviceId, deleted: false);
       }
       final seq = _appendLog(c.noteId, 'resolve', version, deviceId);
       _writeNote(next, seq, dismissed: dismissed);
+      if (choice == ConflictChoice.takeOther && c.attachments != null) {
+        _applyAttachments(RemoteNote(next, attachments: c.attachments!));
+      }
       _db.execute('DELETE FROM conflicts WHERE id = ?', [conflictId]);
 
       if (choice == ConflictChoice.keepBoth) {
@@ -875,9 +941,19 @@ class NoteStore {
           updatedAt: now,
           version: VersionVector.empty.increment(deviceId),
           lastDevice: deviceId,
+          kind: c.other.kind,
+          folderId: c.other.folderId,
+          important: c.other.important,
+          archived: c.other.archived,
+          trashedAt: c.other.trashedAt,
+          position: c.other.position,
         );
         final s2 = _appendLog(copy.id, 'upsert', copy.version, deviceId);
         _writeNote(copy, s2, dismissed: const []);
+        final files = c.attachments ?? attachmentsFor(cur.id);
+        _applyAttachments(RemoteNote(copy, attachments: [for (final a in files)
+          Attachment(id: _uuid.v4(), noteId: copy.id, name: a.name, mime: a.mime,
+            size: a.size, sha256: a.sha256, createdAt: a.createdAt, displayName: a.displayName)]));
       }
     });
     _notify();
@@ -973,10 +1049,12 @@ class NoteStore {
   }
 
   void setSetting(String key, String value) {
+    if (getSetting(key) == value) return;
     _db.execute(
       'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',
       [key, value],
     );
+    _persist();
   }
 }
 
@@ -995,10 +1073,12 @@ class RemoteNote {
   final List<String> dismissed;
   final List<Note> conflicts;
   final List<Attachment> attachments;
+  final Map<String, List<Attachment>> conflictAttachments;
   const RemoteNote(
     this.note, {
     this.dismissed = const [],
     this.conflicts = const [],
     this.attachments = const [],
+    this.conflictAttachments = const {},
   });
 }

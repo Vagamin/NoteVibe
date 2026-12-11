@@ -27,10 +27,10 @@ class VaultSession {
       final header = File('${directory.path}/key.json');
       if (await header.length() > 2048) throw const FormatException('Повреждён заголовок хранилища');
       final key = await VaultKey.unwrap(await header.readAsString(), password);
-      final snapshots = VaultSnapshots(Directory('${directory.path}/snapshots'), key);
+      final snapshots = VaultSnapshots.forLockedVault(Directory('${directory.path}/snapshots'), key);
       final database = await snapshots.restoreLatest();
       try {
-        final notes = VaultNoteStore(database, snapshots, deviceId: deviceId);
+        final notes = VaultNoteStore(database, snapshots, deviceId: deviceId, restored: true);
         return VaultSession._(directory, notes, EncryptedAttachmentStorage(directory, key), lock);
       } catch (_) {
         database.dispose();

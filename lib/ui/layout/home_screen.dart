@@ -161,9 +161,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with WidgetsBindingObse
   void _bulkImportant(Set<String> ids) {
     final store = ref.read(storeProvider);
     final allImportant = ids.every((id) => store.getNote(id)?.important ?? false);
-    for (final id in ids) {
-      store.setImportant(id, !allImportant);
-    }
+    store.setImportantBatch(ids, !allImportant);
     ref.read(selectionProvider.notifier).clear();
   }
 

@@ -8,6 +8,31 @@ import 'package:notevibe/data/note_backup.dart';
 import 'package:notevibe/data/note_store.dart';
 
 void main() {
+  test('ZIP and database backup remap folders and memberships in add and replace modes', () async {
+    final dir = await Directory.systemTemp.createTemp('nv-folder-backup-');
+    addTearDown(() => dir.delete(recursive: true));
+    final source = NoteStore.inMemory(deviceId: 'source');
+    final target = NoteStore.inMemory(deviceId: 'target');
+    addTearDown(source.dispose);
+    addTearDown(target.dispose);
+    final folder = source.createFolder('Папка');
+    source.createNote(title: 'В папке', folderId: folder.id);
+    final files = AttachmentStorage(dir);
+    final zip = await NoteBackup.export(source, files);
+    final db = BackupZip.decode(zip)['notevibe.db']!;
+    for (final bytes in [zip, db]) {
+      for (final replace in [false, true]) {
+        await NoteBackup.restore(bytes, target, files, replace: replace);
+        final notes = target.backupNotes().map((n) => n.note).toList();
+        for (final note in notes.where((n) => n.kind != 'folder')) {
+          expect(note.folderId, isNot(folder.id));
+          expect(target.getNote(note.folderId!)!.title, 'Папка');
+          expect(target.getNote(note.folderId!)!.deleted, isFalse);
+        }
+      }
+    }
+  });
+
   test('ZIP restores notes and files; add preserves existing and replace removes them', () async {
     final dir = await Directory.systemTemp.createTemp('nv-backup-');
     addTearDown(() => dir.delete(recursive: true));

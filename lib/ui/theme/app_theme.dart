@@ -18,7 +18,8 @@ class AppTheme {
       highlightColor: economy ? Colors.transparent : null,
       splashColor: economy ? Colors.transparent : null,
       hoverColor: economy ? Colors.transparent : null,
-      focusColor: economy ? Colors.transparent : null,
+      // Keyboard focus remains visible even when pointer effects are reduced.
+      focusColor: scheme.primary.withValues(alpha: 0.12),
       colorScheme: scheme,
       scaffoldBackgroundColor: background,
       appBarTheme: AppBarTheme(

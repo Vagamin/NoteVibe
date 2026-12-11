@@ -29,6 +29,20 @@ void main() {
     await expectLater(VaultSession.unlock(dir, 'test-password', deviceId: 'PC'), throwsException);
     final reopened = await VaultSession.unlock(dir, 'new-password', deviceId: 'PC');
     expect(reopened.notes.store.listNotes(), hasLength(2));
+    for (var i = 0; i < 4; i++) {
+      reopened.notes.store.createNote(title: 'New note $i');
+      await reopened.notes.flush();
+    }
+    final generations = await reopened.notes.snapshots.generations();
+    expect(generations, hasLength(3));
     await reopened.close();
+    final afterCleanup = await VaultSession.unlock(dir, 'new-password', deviceId: 'PC');
+    expect(await afterCleanup.notes.snapshots.generations(), generations);
+    expect(afterCleanup.notes.store.listNotes().map((n) => n.title),
+      unorderedEquals(['Before unlock', 'After unlock', for (var i = 0; i < 4; i++) 'New note $i']));
+    expect(afterCleanup.notes.hasUnsavedChanges, isFalse);
+    await afterCleanup.notes.flush();
+    await afterCleanup.close();
+    expect(await initial.snapshots.generations(), generations);
   }, timeout: const Timeout(Duration(minutes: 3)));
 }

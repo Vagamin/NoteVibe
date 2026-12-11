@@ -1,6 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:notevibe/ui/theme/app_theme.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:notevibe/main.dart';
+import 'package:notevibe/ui/providers.dart';
+import 'app_test.dart' show makeServices;
 
 void main() {
   test('economy theme removes card borders and menu elevation', () {
@@ -8,19 +12,26 @@ void main() {
     final economy = AppTheme.light(economy: true);
     expect(normal.cardTheme.shape, isNot(equals(economy.cardTheme.shape)));
     expect(economy.popupMenuTheme.elevation, 0);
+    expect(economy.focusColor.a, greaterThan(0));
   });
 
-  testWidgets('economy mode disables Material animations in the app tree', (tester) async {
-    final store = TestWidgetsFlutterBinding.ensureInitialized();
-    expect(store, isNotNull);
-    await tester.pumpWidget(MaterialApp(
-      theme: AppTheme.light(economy: true),
-      builder: (context, child) => MediaQuery(
-        data: MediaQuery.of(context).copyWith(disableAnimations: true),
-        child: child!,
-      ),
-      home: const SizedBox(),
-    ));
-    expect(MediaQuery.of(tester.element(find.byType(SizedBox))).disableAnimations, isTrue);
-  });
+  for (final systemReduced in [false, true]) {
+    testWidgets('real app respects system reduced motion $systemReduced and manual mode', (tester) async {
+      tester.platformDispatcher.accessibilityFeaturesTestValue = FakeAccessibilityFeatures(disableAnimations: systemReduced);
+      addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+      late AppServices services;
+      await tester.runAsync(() async => services = await makeServices());
+      await tester.pumpWidget(ProviderScope(overrides: [servicesProvider.overrideWithValue(services)], child: const NoteVibeApp()));
+      await tester.pumpAndSettle();
+      final context = tester.element(find.byType(Scaffold).first);
+      expect(MediaQuery.of(context).disableAnimations, systemReduced);
+      final container = ProviderScope.containerOf(context);
+      container.read(performanceModeProvider.notifier).set(PerformanceMode.economy);
+      await tester.pumpAndSettle();
+      expect(MediaQuery.of(context).disableAnimations, isTrue);
+      container.read(performanceModeProvider.notifier).set(PerformanceMode.smooth);
+      await tester.pumpAndSettle();
+      expect(MediaQuery.of(context).disableAnimations, systemReduced);
+    });
+  }
 }

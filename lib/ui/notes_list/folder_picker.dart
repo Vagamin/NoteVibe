@@ -49,13 +49,12 @@ class FolderPicker extends ConsumerWidget {
     ref.watch(noteChangesProvider);
     final store = ref.watch(storeProvider);
     if (!ref.watch(foldersEnabledProvider)) return const SizedBox.shrink();
-    final folders = store.listFolders();
+    final folders = ref.watch(foldersProvider);
     final selected = ref.watch(folderSelectionProvider);
     final picked = ref.watch(selectionProvider);
     final moving = picked != null && picked.isNotEmpty;
     final current = folders.where((f) => f.id == selected).firstOrNull;
     final title = selected == null ? 'Все заметки' : current?.title ?? 'Без папки';
-    final counts = store.folderNoteCounts();
     final scheme = Theme.of(context).colorScheme;
     if (!moving) {
       final heading = Tooltip(message: 'Удерживайте, чтобы открыть папки', child: InkWell(
@@ -68,7 +67,7 @@ class FolderPicker extends ConsumerWidget {
             maxLines: 1, overflow: TextOverflow.ellipsis)),
       ));
       if (MediaQuery.sizeOf(context).width < 800) return heading;
-      final boards = boardIds(store);
+      final boards = boardIds(store, folders: folders);
       void step(int delta) {
         final index = boards.indexOf(selected);
         ref.read(folderSelectionProvider.notifier).select(boards[((index < 0 ? 0 : index) + delta) % boards.length]);
@@ -83,6 +82,7 @@ class FolderPicker extends ConsumerWidget {
           onTap: boards.length > 1 ? () => step(1) : null),
       ]);
     }
+    final counts = store.folderNoteCounts();
     return Padding(padding: const EdgeInsets.fromLTRB(16, 8, 16, 0), child: Material(
       shadowColor: Colors.black.withValues(alpha: 0.3),
       color: Theme.of(context).cardTheme.color ?? scheme.surfaceContainerLow,
@@ -150,7 +150,7 @@ class FolderPicker extends ConsumerWidget {
       builder: (context, ref, _) {
         ref.watch(noteChangesProvider);
         final store = ref.watch(storeProvider);
-        final folders = store.listFolders();
+        final folders = ref.watch(foldersProvider);
         final selected = ref.watch(folderSelectionProvider);
         final counts = store.folderNoteCounts();
         return SimpleDialog(insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
@@ -164,7 +164,7 @@ class FolderPicker extends ConsumerWidget {
             SizedBox(width: 380, child: _FolderOption(icon: Icons.notes_outlined, title: 'NoteVibe',
               count: counts.values.fold<int>(0, (a, b) => a + b), selected: selected == null,
               onTap: () => Navigator.pop(c, '@all'))),
-            for (final id in boardIds(store).whereType<String>()) _FolderOption(
+            for (final id in boardIds(store, folders: folders).whereType<String>()) _FolderOption(
                 icon: id.isEmpty ? Icons.folder_off_outlined : Icons.folder_outlined,
                  title: id.isEmpty ? 'Без папки' : folders.firstWhere((f) => f.id == id).title,
                 count: counts[id] ?? 0,
@@ -227,12 +227,12 @@ class FolderPicker extends ConsumerWidget {
 }
 
 /// The same order is used by the tab strip, page swipes and keyboard navigation.
-List<String?> boardIds(NoteStore store) {
-  final folders = store.listFolders()..sort((a, b) {
+List<String?> boardIds(NoteStore store, {List<Note>? folders}) {
+  final ordered = [...(folders ?? store.listFolders())]..sort((a, b) {
     final order = a.createdAt.compareTo(b.createdAt);
     return order == 0 ? a.id.compareTo(b.id) : order;
   });
-  return [null, if (store.getSetting('last_folder') == '' || store.hasUnfiledNotes()) '', ...folders.map((f) => f.id)];
+  return [null, if (store.getSetting('last_folder') == '' || store.hasUnfiledNotes()) '', ...ordered.map((f) => f.id)];
 }
 
 class BoardTabs extends ConsumerStatefulWidget {
@@ -258,8 +258,8 @@ class _BoardTabsState extends ConsumerState<BoardTabs> {
   Widget build(BuildContext context) {
     ref.watch(noteChangesProvider);
     final store = ref.watch(storeProvider);
-    final folders = store.listFolders();
-    final ids = boardIds(store);
+    final folders = ref.watch(foldersProvider);
+    final ids = boardIds(store, folders: folders);
     final selected = ref.watch(folderSelectionProvider);
     final effective = ids.contains(selected) ? selected : null;
     final current = folders.where((f) => f.id == effective).firstOrNull;
@@ -318,7 +318,7 @@ class BoardNotesPager extends ConsumerWidget {
     ref.watch(noteChangesProvider);
     // Resolve removed folders before constructing the new page ordering.
     ref.watch(folderSelectionProvider);
-    final ids = boardIds(ref.watch(storeProvider));
+    final ids = boardIds(ref.watch(storeProvider), folders: ref.watch(foldersProvider));
     return _BoardPages(key: ValueKey(ids.map((id) => id ?? '@all').join('|')), ids: ids, onOpen: onOpen);
   }
 }

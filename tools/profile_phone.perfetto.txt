@@ -1,0 +1,16 @@
+# Cover the first (smooth) phase, including cold launch. Analyze phase 1 only.
+buffers {
+  size_kb: 32768
+  fill_policy: DISCARD
+}
+duration_ms: 45000
+data_sources {
+  config {
+    name: "linux.ftrace"
+    ftrace_config {
+      atrace_categories: "gfx"
+      atrace_apps: "com.notevibe.notevibe.profile"
+      drain_period_ms: 100
+    }
+  }
+}

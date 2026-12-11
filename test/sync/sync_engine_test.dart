@@ -30,6 +30,41 @@ void main() {
     expect(b.store.listNotes().map((n) => n.title).toSet(), {'n0', 'n1', 'n2', 'n3', 'n4'});
   });
 
+  test('bulk importance keeps individual versions and syncs every selected note', () async {
+    final notes = List.generate(25, (i) => a.store.createNote(title: 'Bulk $i'));
+    await syncPair(a, b);
+    a.store.setImportantBatch(notes.map((n) => n.id), true);
+    final (sent, received) = await syncPair(a, b);
+    expect(sent.sent, 25);
+    expect(received.received, 25);
+    for (final note in notes) {
+      expect(b.store.getNote(note.id)!.important, isTrue);
+      expect(b.store.getNote(note.id)!.version, a.store.getNote(note.id)!.version);
+    }
+    a.store.setImportantBatch(notes.map((n) => n.id), true);
+    final (idleA, idleB) = await syncPair(a, b);
+    expect(idleA.sent + idleB.sent, 0);
+  });
+
+  test('attachment-only conflicts and their resolution survive encrypted sync', () async {
+    final note = a.store.createNote(title: 'Same text');
+    await syncPair(a, b);
+    final fileA = a.store.addAttachment(noteId: note.id, name: 'a.txt', mime: 'text/plain', size: 1, sha256: 'a' * 64);
+    final fileB = b.store.addAttachment(noteId: note.id, name: 'b.txt', mime: 'text/plain', size: 1, sha256: 'b' * 64);
+    await syncPair(a, b);
+    for (final device in [a, b]) {
+      expect(device.store.attachmentsFor(note.id).single.sha256, fileB.sha256);
+      expect(device.store.conflictsFor(note.id).single.attachments!.single.sha256, fileA.sha256);
+      expect(device.store.allAttachmentHashes(), containsAll([fileA.sha256, fileB.sha256]));
+    }
+    b.store.resolveConflict(b.store.conflictsFor(note.id).single.id, ConflictChoice.takeOther);
+    await syncPair(b, a);
+    for (final device in [a, b]) {
+      expect(device.store.attachmentsFor(note.id).single.sha256, fileA.sha256);
+      expect(device.store.conflictsFor(note.id), isEmpty);
+    }
+  });
+
   test('offline folder creation above local limit keeps all synced folders', () async {
     for (var i = 0; i < 11; i++) {
       a.store.createFolder('A$i');

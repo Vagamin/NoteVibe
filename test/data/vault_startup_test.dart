@@ -4,14 +4,17 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:notevibe/data/note_store.dart';
 import 'package:notevibe/data/vault/vault_key.dart';
 import 'package:notevibe/data/vault/vault_key_store.dart';
+import 'package:notevibe/data/vault/vault_lock.dart';
 import 'package:notevibe/data/vault/vault_migration.dart';
 import 'package:notevibe/data/vault/vault_mode.dart';
 import 'package:notevibe/sync/crypto/keys.dart';
 import 'package:notevibe/ui/providers.dart';
+import 'package:notevibe/update/update_service.dart';
+import 'package:notevibe/update/windows_restart.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  test('encrypted app startup requires password and preserves device identity', () async {
+  test('encrypted Windows startup and update reopen preserve edits and identity', () async {
     final dir = await Directory.systemTemp.createTemp('notehub-startup-test-');
     addTearDown(() => dir.delete(recursive: true));
     final legacyFile = File('${dir.path}/notevibe.db');
@@ -28,10 +31,36 @@ void main() {
     await expectLater(AppServices.init(args), throwsA(isA<VaultLocked>()));
     await expectLater(AppServices.init(args, 'wrong'), throwsException);
     final services = await AppServices.init(args, 'Startup password');
+    const editedTitle = 'Saved by the pending editor before restart';
     try {
       expect(services.vault, isNotNull);
       expect(services.store.getNote(note.id)!.title, 'Protected note');
       expect(services.sync.identity.publicKey, identity.publicKey);
+      void persistEdit() => services.store.updateNote(note.id, title: editedTitle);
+      services.pendingEditors.add(persistEdit);
+      final launcher = await File('${dir.path}/NoteVibe.exe').writeAsString('old fixture');
+      final download = await File('${dir.path}/download.exe').writeAsString('new fixture');
+      await restartWindowsSafely(
+        flush: services.flush,
+        prepare: () async {
+          // Replacement runs with the original owner still holding the data lock.
+          await expectLater(VaultLock.acquire(dir), throwsA(isA<FileSystemException>()));
+          expect(services.vault!.notes.hasUnsavedChanges, isFalse);
+          return UpdateService.replaceWindowsLauncher(download, launcher.path);
+        },
+        close: services.close,
+        launch: (path) async {
+          // Never execute fixture bytes: reopen with the same real startup path.
+          expect(await File(path).readAsString(), 'new fixture');
+          final reopened = await AppServices.init(args, 'Startup password');
+          try {
+            expect(reopened.store.getNote(note.id)!.title, editedTitle);
+            expect(reopened.sync.identity.publicKey, identity.publicKey);
+          } finally {
+            await reopened.close();
+          }
+        },
+      );
     } finally {
       await services.close();
     }

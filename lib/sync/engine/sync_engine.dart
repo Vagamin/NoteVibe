@@ -109,7 +109,9 @@ class SyncEngine {
             {
               'n': rn.note.toWire(),
               'd': rn.dismissed,
-              if (rn.conflicts.isNotEmpty) 'c': [for (final c in rn.conflicts) c.toWire()],
+              if (rn.conflicts.isNotEmpty) 'c': [for (final c in rn.conflicts) {...c.toWire(),
+                if (rn.conflictAttachments.containsKey(NoteStore.conflictKey(c)))
+                  'a': [for (final a in rn.conflictAttachments[NoteStore.conflictKey(c)]!) a.toWire()]}],
               'a': [for (final a in store.attachmentsFor(rn.note.id)) a.toWire()],
             }
         ],
@@ -147,6 +149,12 @@ class SyncEngine {
             for (final a in (map['a'] as List?) ?? const [])
               Attachment.fromWire(a as Map<String, dynamic>, noteId: note.id)
           ],
+          conflictAttachments: {
+            for (final c in (map['c'] as List?) ?? const [])
+              if ((c as Map<String, dynamic>).containsKey('a'))
+                NoteStore.conflictKey(Note.fromWire(c)): [for (final a in c['a'] as List)
+                  Attachment.fromWire(a as Map<String, dynamic>, noteId: note.id)],
+          },
         ));
       }
       final r = store.applyRemoteBatch(peerId, notes, newCursor: last);

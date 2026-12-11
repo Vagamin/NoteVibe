@@ -16,9 +16,10 @@ void main() {
   test('published version is not offered as an update to itself', () {
     expect(UpdateService.isNewer('1.7.8+2106', '1.7.8+2106'), isFalse);
     expect(UpdateService.isNewer('1.7.8+2106', '1.7.8'), isTrue);
-    expect(appReleaseVersion, '1.7.9+2107');
     final manifest = File('pubspec.yaml').readAsStringSync();
-    expect(manifest, contains('version: $appReleaseVersion'));
+    final declared = RegExp(r'^version: *(\d+\.\d+\.\d+\+\d+)\s*$', multiLine: true).firstMatch(manifest);
+    expect(declared, isNotNull);
+    expect(appReleaseVersion, declared!.group(1));
     expect(UpdateService.isNewer(appReleaseVersion, appReleaseVersion), isFalse);
     for (final path in ['lib/ui/layout/home_screen.dart', 'lib/ui/settings/update_card.dart']) {
       final source = File(path).readAsStringSync();

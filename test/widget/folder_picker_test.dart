@@ -107,30 +107,40 @@ void main() {
     container.invalidate(folderSelectionProvider);
     expect(container.read(folderSelectionProvider), isNull);
   });
-  testWidgets('vertical scroll works while board swipe is settling', (tester) async {
-    tester.view.physicalSize = const Size(412, 915);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    late AppServices s;
-    await tester.runAsync(() async => s = await makeServices());
-    final folder = s.store.createFolder('Работа');
-    for (var i = 0; i < 30; i++) {
-      s.store.createNote(title: 'Заметка $i', folderId: folder.id);
+  for (final mode in PerformanceMode.values) {
+    for (final direction in [-1.0, 1.0]) {
+      testWidgets('vertical scroll works while board swipe is settling ${mode.name} $direction', (tester) async {
+        tester.view.physicalSize = const Size(412, 915);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        late AppServices s;
+        await tester.runAsync(() async => s = await makeServices());
+        s.store.setSetting('performance_mode', mode.name);
+        final folder = s.store.createFolder('Работа');
+        for (var i = 0; i < 30; i++) {
+          s.store.createNote(title: 'Заметка $i', folderId: folder.id);
+        }
+        await tester.pumpWidget(ProviderScope(overrides: [servicesProvider.overrideWithValue(s)], child: const NoteVibeApp()));
+        await tester.pumpAndSettle();
+        final container = ProviderScope.containerOf(tester.element(find.byType(NoteVibeApp)));
+        expect(container.read(performanceModeProvider), mode);
+        final originalNotes = s.store.listNotes().map((n) => n.toWire()).toList();
+        await tester.fling(find.byType(PageView), Offset(260 * direction, 0), 1000);
+        await tester.pump(const Duration(milliseconds: 16));
+        await tester.dragFrom(const Offset(200, 450), const Offset(0, -280));
+        await tester.pumpAndSettle();
+        final targetBoard = find.byKey(PageStorageKey('board-${folder.id}'));
+        final vertical = tester.stateList<ScrollableState>(find.descendant(
+          of: targetBoard, matching: find.byType(Scrollable)))
+          .where((s) => s.widget.axisDirection == AxisDirection.down);
+        expect(vertical.any((s) => s.position.pixels > 50), isTrue);
+        expect(container.read(folderSelectionProvider), folder.id);
+        expect(s.store.listNotes().map((n) => n.toWire()).toList(), originalNotes);
+        expect(tester.takeException(), isNull);
+      });
     }
-    await tester.pumpWidget(ProviderScope(overrides: [servicesProvider.overrideWithValue(s)], child: const NoteVibeApp()));
-    await tester.pumpAndSettle();
-    await tester.fling(find.byType(PageView), const Offset(-260, 0), 1000);
-    await tester.pump(const Duration(milliseconds: 16));
-    await tester.dragFrom(const Offset(200, 450), const Offset(0, -280));
-    await tester.pumpAndSettle();
-    final vertical = tester.stateList<ScrollableState>(find.byType(Scrollable))
-      .where((s) => s.widget.axisDirection == AxisDirection.down);
-    expect(vertical.any((s) => s.position.pixels > 50), isTrue);
-    final container = ProviderScope.containerOf(tester.element(find.byType(NoteVibeApp)));
-    expect(container.read(folderSelectionProvider), folder.id);
-    expect(tester.takeException(), isNull);
-  });
+  }
   testWidgets('desktop title arrows cycle folders in both directions', (tester) async {
     tester.view.physicalSize = const Size(1280, 800);
     tester.view.devicePixelRatio = 1;

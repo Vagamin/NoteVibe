@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import '../../domain/attachment.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -121,6 +122,8 @@ class NoteEditorState extends ConsumerState<NoteEditor> with WidgetsBindingObser
   Timer? _saveTimer;
   bool _dirty = false;
   Note? _note;
+  Note? _editBase;
+  List<Attachment>? _editAttachments;
   String? _saveError;
   late final AppServices _services;
 
@@ -251,7 +254,7 @@ class NoteEditorState extends ConsumerState<NoteEditor> with WidgetsBindingObser
     _quill = QuillController.basic();
     _load();
     _title.addListener(_onEdited);
-    _storeSub = _store.changes.listen((_) => _onStoreChanged());
+    _storeSub = _store.noteChanges.listen((_) => _onStoreChanged());
     _services.pendingEditors.add(_flushForShutdown);
   }
 
@@ -331,6 +334,10 @@ class NoteEditorState extends ConsumerState<NoteEditor> with WidgetsBindingObser
   }
 
   void _onEdited() {
+    if (!_dirty) {
+      _editBase = _note;
+      _editAttachments = _store.attachmentsFor(widget.noteId);
+    }
     _dirty = true;
     _saveTimer?.cancel();
     _saveTimer = Timer(const Duration(milliseconds: 500), _save);
@@ -375,9 +382,15 @@ class NoteEditorState extends ConsumerState<NoteEditor> with WidgetsBindingObser
       final content = jsonEncode(operations);
       final plain = operations.map((op) => op['insert'] is String ? op['insert'] as String : '\uFFFC').join();
       final updated = _store.updateNote(widget.noteId,
-          title: _title.text, content: content, plainText: plain);
+          title: _title.text, content: content, plainText: plain, base: _editBase,
+          baseAttachments: _editAttachments);
       _dirty = false;
+      _editBase = null;
+      _editAttachments = null;
       if (updated != null) _note = updated;
+      if (updated != null && (updated.content != content || updated.title != _title.text)) {
+        if (mounted) setState(_load);
+      }
       if (_saveError != null && mounted) setState(() => _saveError = null);
     } catch (e) {
       if (mounted) setState(() => _saveError = 'Не удалось сохранить: $e');

@@ -556,20 +556,24 @@ class NoteCard extends StatelessWidget {
               const Spacer(),
               if (folderName != null)
                 Flexible(
-                  child: Container(
-                    padding: EdgeInsets.symmetric(horizontal: 6 * fontScale, vertical: 1.5 * fontScale),
-                    decoration: BoxDecoration(
-                      color: (isDark ? const Color(0xFF2B3441) : s.surfaceContainerHighest).withValues(alpha: 0.4),
-                      borderRadius: BorderRadius.circular(4),
-                    ),
-                    child: Text(
-                      folderName!,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: t.labelSmall?.copyWith(
-                        color: isDark ? const Color(0xFF94A3B8) : s.outline,
-                        fontSize: 10 * fontScale,
-                        fontWeight: FontWeight.w500,
+                  child: Align(
+                    alignment: Alignment.centerRight,
+                    child: Container(
+                      padding: EdgeInsets.symmetric(horizontal: 6 * fontScale, vertical: 1.5 * fontScale),
+                      decoration: BoxDecoration(
+                        color: (isDark ? const Color(0xFF2B3441) : s.surfaceContainerHighest).withValues(alpha: 0.4),
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                      child: Text(
+                        folderName!,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.right,
+                        style: t.labelSmall?.copyWith(
+                          color: isDark ? const Color(0xFF64748B) : s.outline,
+                          fontSize: 10 * fontScale,
+                          fontWeight: FontWeight.w500,
+                        ),
                       ),
                     ),
                   ),

@@ -142,13 +142,15 @@ class UpdateService {
   /// Picks the file for this platform, or null if the release has none.
   static ReleaseAsset? pickAsset(Release r, {String abi = ''}) {
     if (Platform.isAndroid) {
-      final suffix = switch (abi) {
-        'armeabi-v7a' => 'armeabi-v7a.apk',
-        'x86_64' => 'x86_64.apk',
-        _ => 'arm64.apk',
+      final patterns = switch (abi) {
+        'armeabi-v7a' => ['armeabi-v7a.apk', 'armeabi-v7a-release.apk'],
+        'x86_64' => ['x86_64.apk', 'x86_64-release.apk'],
+        _ => ['arm64.apk', 'arm64-v8a.apk', 'arm64-v8a-release.apk'],
       };
-      for (final a in r.assets) {
-        if (a.name.endsWith(suffix)) return a;
+      for (final pattern in patterns) {
+        for (final a in r.assets) {
+          if (a.name.endsWith(pattern)) return a;
+        }
       }
       return null;
     }
@@ -158,6 +160,9 @@ class UpdateService {
       }
       for (final a in r.assets) {
         if (a.name.endsWith('-portable.exe')) return a;
+      }
+      for (final a in r.assets) {
+        if (a.name.toLowerCase().endsWith('.zip')) return a;
       }
     }
     return null;

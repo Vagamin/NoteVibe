@@ -98,11 +98,12 @@ class _TrashScreenState extends ConsumerState<TrashScreen> {
             ),
       body: Column(children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
           child: Text(
             period.days < 0
                 ? 'Заметки хранятся, пока вы их не удалите.'
                 : 'Заметки удаляются навсегда через ${period.days} ${_daysWord(period.days)} в корзине.',
+            textAlign: TextAlign.center,
             style: Theme.of(context).textTheme.bodySmall,
           ),
         ),

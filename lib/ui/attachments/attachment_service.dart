@@ -21,19 +21,37 @@ class AttachmentService {
   final SyncService sync;
   AttachmentService(this.store, this.files, this.sync);
 
-  Future<void> pickPhoto(String noteId) async {
-    final selected = await const MethodChannel('notevibe/update').invokeMapMethod<String, dynamic>('pickPhoto');
-    if (selected == null) return;
-    final file = File(selected['path'] as String);
-    try {
-      final size = await file.length();
-      if (size > maxAttachmentBytes) throw const FormatException('Фото больше 100 МБ');
-      final hash = await files.save(await file.readAsBytes());
-      store.addAttachment(noteId: noteId, name: selected['name'] as String,
-        mime: selected['mime'] as String, size: size, sha256: hash);
-    } finally {
-      if (await file.exists()) await file.delete();
+  Future<AttachResult> pickPhotos(String noteId) async {
+    final selected = await const MethodChannel('notevibe/update').invokeListMethod<Map<Object?, Object?>>('pickPhotos');
+    final result = AttachResult();
+    for (final photo in selected ?? const <Map<Object?, Object?>>[]) {
+      final name = photo['name'] as String;
+      final path = photo['path'] as String?;
+      if (path == null) {
+        result.failed.add('$name: ${photo['error']}');
+        continue;
+      }
+      final file = File(path);
+      try {
+        if (await file.length() > maxAttachmentBytes) {
+          throw const FormatException('Фото больше 100 МБ');
+        }
+        final bytes = await file.readAsBytes();
+        final hash = await files.save(bytes);
+        store.addAttachment(noteId: noteId, name: name,
+          mime: photo['mime'] as String, size: bytes.length, sha256: hash);
+        result.added++;
+      } catch (e) {
+        result.failed.add('$name: $e');
+      } finally {
+        try {
+          await file.delete();
+        } on FileSystemException {
+          // Temporary cache cleanup can retry without interrupting the batch.
+        }
+      }
     }
+    return result;
   }
 
   /// Lets the user pick files and attaches them to [noteId]. Returns the

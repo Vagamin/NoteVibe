@@ -63,7 +63,7 @@ class FolderPicker extends ConsumerWidget {
         onTap: () => _menu(context, ref),
         onLongPress: () => _menu(context, ref),
         onSecondaryTap: () => _menu(context, ref),
-        child: Padding(padding: const EdgeInsets.symmetric(vertical: 8),
+         child: Padding(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
            child: selected == null ? const NoteVibeHeading() : Text(title,
              maxLines: 1, overflow: TextOverflow.ellipsis)),
       ));

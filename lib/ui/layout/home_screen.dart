@@ -434,7 +434,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with WidgetsBindingObse
                       splashFactory: NoSplash.splashFactory,
                       overlayColor: const WidgetStatePropertyAll(Colors.transparent),
                       onTap: () => UpdateService.openUrl('https://github.com/$updateRepo'),
-                        child: const Padding(padding: EdgeInsets.symmetric(vertical: 8), child: NoteVibeHeading(
+                         child: const Padding(padding: EdgeInsets.symmetric(horizontal: 8, vertical: 8), child: NoteVibeHeading(
                          style: TextStyle(shadows: [Shadow(color: Color(0x30000000), offset: Offset(0, 2), blurRadius: 4)]))),
                     )),
                    ]),

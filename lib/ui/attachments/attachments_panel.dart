@@ -28,7 +28,9 @@ final downloadingProvider = NotifierProvider<DownloadingNotifier, Set<String>>(D
 
 Future<void> addNoteAttachments(BuildContext context, WidgetRef ref, String noteId) async {
   final messenger = ScaffoldMessenger.of(context);
+  final service = ref.read(attachmentServiceProvider);
   try {
+    var fromGallery = false;
     if (Platform.isAndroid) {
       final source = await showModalBottomSheet<String>(context: context, builder: (c) => SafeArea(
         child: Column(mainAxisSize: MainAxisSize.min, children: [
@@ -38,18 +40,15 @@ Future<void> addNoteAttachments(BuildContext context, WidgetRef ref, String note
             onTap: () => Navigator.pop(c, 'files')),
         ]),
       ));
-      if (source == null) return;
-      if (source == 'gallery') {
-        await ref.read(attachmentServiceProvider).pickPhoto(noteId);
-        return;
-      }
+      if (source == null || !context.mounted) return;
+      fromGallery = source == 'gallery';
     }
-    final result = await ref.read(attachmentServiceProvider).pickAndAttach(noteId);
-    if (result.failed.isNotEmpty) {
+    final result = await (fromGallery ? service.pickPhotos(noteId) : service.pickAndAttach(noteId));
+    if (messenger.mounted && result.failed.isNotEmpty) {
       messenger.showSnackBar(SnackBar(content: Text(result.failed.join('\n'))));
     }
   } catch (e) {
-    messenger.showSnackBar(SnackBar(content: Text('Не удалось добавить файл: $e')));
+    if (messenger.mounted) messenger.showSnackBar(SnackBar(content: Text('Не удалось добавить вложения: $e')));
   }
 }
 
@@ -357,10 +356,10 @@ class _AttachmentTile extends StatelessWidget {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
-      borderRadius: BorderRadius.circular(16),
+      borderRadius: BorderRadius.circular(12),
       onTap: onTapSelect ?? (present ? onOpen : null),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 4),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
         child: Row(children: [
           if (checked != null) ...[
             SelectDot(checked: checked!),

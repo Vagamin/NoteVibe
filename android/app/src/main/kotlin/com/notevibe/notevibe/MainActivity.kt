@@ -5,6 +5,7 @@ import android.content.Intent
 import android.net.Uri
 import android.net.wifi.WifiManager
 import android.os.Build
+import android.provider.MediaStore
 import android.provider.Settings
 import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterActivity
@@ -46,45 +47,71 @@ class MainActivity : FlutterActivity() {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode != 8041) return
         val reply = galleryResult ?: return
-        galleryResult = null
-        val uri = data?.data
-        if (resultCode != android.app.Activity.RESULT_OK || uri == null) {
-            reply.success(null)
+        if (resultCode != android.app.Activity.RESULT_OK || data == null) {
+            galleryResult = null
+            reply.success(emptyList<Map<String, String>>())
             return
         }
+        val uris = linkedSetOf<Uri>()
+        data.clipData?.let { clip ->
+            for (i in 0 until clip.itemCount) clip.getItemAt(i).uri?.let { uris.add(it) }
+        }
+        data.data?.let { uris.add(it) }
         // Stream on a worker: never load a full image into the Android UI thread.
         Thread {
-            var output: File? = null
-            try {
-                var name = "Фото"
-                contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
-                    if (it.moveToFirst()) name = it.getString(0) ?: name
-                }
-                val mime = contentResolver.getType(uri) ?: "image/jpeg"
-                require(mime.startsWith("image/")) { "Выберите изображение" }
-                val folder = File(cacheDir, "notevibe_gallery").apply { mkdirs() }
-                val target = File.createTempFile("photo-", ".tmp", folder)
-                output = target
-                contentResolver.openInputStream(uri).use { input ->
-                    requireNotNull(input) { "Не удалось прочитать фото" }
-                    target.outputStream().use { sink ->
-                        val buffer = ByteArray(65536)
-                        var total = 0L
-                        while (true) {
-                            val count = input.read(buffer)
-                            if (count < 0) break
-                            total += count
-                            require(total <= 100L * 1024 * 1024) { "Фото больше 100 МБ" }
-                            sink.write(buffer, 0, count)
-                        }
-                    }
-                }
-                runOnUiThread { reply.success(mapOf("path" to target.absolutePath, "name" to name, "mime" to mime)) }
-            } catch (e: Exception) {
-                output?.delete()
-                runOnUiThread { reply.error("gallery", e.message, null) }
+            val photos = uris.map { copyGalleryPhoto(it) }
+            runOnUiThread {
+                galleryResult = null
+                reply.success(photos)
             }
         }.start()
+    }
+
+    private fun copyGalleryPhoto(uri: Uri): Map<String, String> {
+        var name = "Фото"
+        var output: File? = null
+        try {
+            contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
+                if (it.moveToFirst()) name = it.getString(0) ?: name
+            }
+            val mime = contentResolver.getType(uri) ?: "image/jpeg"
+            require(mime.startsWith("image/")) { "Выберите изображение" }
+            val folder = File(cacheDir, "notevibe_gallery").apply { mkdirs() }
+            val target = File.createTempFile("photo-", ".tmp", folder)
+            output = target
+            contentResolver.openInputStream(uri).use { input ->
+                requireNotNull(input) { "Не удалось прочитать фото" }
+                target.outputStream().use { sink ->
+                    val buffer = ByteArray(65536)
+                    var total = 0L
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        total += count
+                        require(total <= 100L * 1024 * 1024) { "Фото больше 100 МБ" }
+                        sink.write(buffer, 0, count)
+                    }
+                }
+            }
+            return mapOf("path" to target.absolutePath, "name" to name, "mime" to mime)
+        } catch (e: Exception) {
+            output?.delete()
+            return mapOf("name" to name, "error" to (e.message ?: "Не удалось прочитать фото"))
+        }
+    }
+
+    private fun launchGallery() {
+        if (Build.VERSION.SDK_INT >= 33) {
+            val picker = Intent(MediaStore.ACTION_PICK_IMAGES).setType("image/*")
+                .putExtra(MediaStore.EXTRA_PICK_IMAGES_MAX, MediaStore.getPickImagesMaxLimit())
+            try {
+                startActivityForResult(picker, 8041)
+                return
+            } catch (_: android.content.ActivityNotFoundException) { }
+        }
+        val picker = Intent(Intent.ACTION_OPEN_DOCUMENT).setType("image/*")
+            .addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+        startActivityForResult(picker, 8041)
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -154,18 +181,13 @@ class MainActivity : FlutterActivity() {
                         intent?.removeExtra("reminderNoteId")
                         result.success(id)
                     }
-                    "pickPhoto" -> {
+                    "pickPhotos" -> {
                         if (galleryResult != null) {
                             result.error("busy", "Выбор фото уже открыт", null)
                         } else {
                             galleryResult = result
                             try {
-                                val intent = if (Build.VERSION.SDK_INT >= 33) {
-                                    Intent("android.provider.action.PICK_IMAGES").setType("image/*")
-                                } else {
-                                    Intent(Intent.ACTION_GET_CONTENT).setType("image/*").addCategory(Intent.CATEGORY_OPENABLE)
-                                }
-                                startActivityForResult(intent, 8041)
+                                launchGallery()
                             } catch (e: Exception) {
                                 galleryResult = null
                                 result.error("gallery", e.message, null)

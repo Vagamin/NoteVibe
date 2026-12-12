@@ -808,6 +808,12 @@ class NoteStore {
       .map(_rowToAttachment)
       .toList();
 
+  /// Returns count of attachments for each note ID that has attachments.
+  Map<String, int> attachmentCounts() {
+    final rows = _db.select('SELECT note_id, COUNT(*) as c FROM attachments GROUP BY note_id');
+    return {for (final r in rows) r['note_id'] as String: r['c'] as int};
+  }
+
   Attachment addAttachment({
     required String noteId,
     required String name,

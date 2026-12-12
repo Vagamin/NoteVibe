@@ -19,15 +19,42 @@ void main() {
     ));
     await tester.pumpAndSettle();
     final container = ProviderScope.containerOf(tester.element(find.byType(NoteVibeApp)));
-    final normalDate = tester.widget<Text>(find.text(formatShortDate(note.updatedAt))).style!.fontSize!;
     final normalImportant = tester.widget<Text>(find.text('ВАЖНОЕ')).style!.fontSize!;
     container.read(noteFontSizeProvider.notifier).set(NoteFontSize.maximum);
     await tester.pumpAndSettle();
-    final largeDate = tester.widget<Text>(find.text(formatShortDate(note.updatedAt))).style!.fontSize!;
     final largeImportant = tester.widget<Text>(find.text('ВАЖНОЕ')).style!.fontSize!;
-    expect(largeDate, greaterThan(normalDate));
     expect(largeImportant, greaterThan(normalImportant));
     expect(find.byType(NoteCard), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('attachment indicator appears only when note has attachments and scales with font', (tester) async {
+    late AppServices services;
+    await tester.runAsync(() async => services = await makeServices());
+    final noteWith = services.store.createNote(title: 'С файлом');
+    services.store.addAttachment(
+      noteId: noteWith.id,
+      name: 'doc.pdf',
+      mime: 'application/pdf',
+      size: 1024,
+      sha256: 'a' * 64,
+    );
+    services.store.createNote(title: 'Без файла');
+
+    await tester.pumpWidget(ProviderScope(
+      overrides: [servicesProvider.overrideWithValue(services)],
+      child: const NoteVibeApp(),
+    ));
+    await tester.pumpAndSettle();
+
+    expect(find.byIcon(Icons.attach_file), findsOneWidget);
+    expect(find.text('1'), findsOneWidget);
+    final container = ProviderScope.containerOf(tester.element(find.byType(NoteVibeApp)));
+    final initialSize = tester.widget<Text>(find.text('1')).style!.fontSize!;
+
+    container.read(noteFontSizeProvider.notifier).set(NoteFontSize.maximum);
+    await tester.pumpAndSettle();
+    final scaledSize = tester.widget<Text>(find.text('1')).style!.fontSize!;
+    expect(scaledSize, greaterThan(initialSize));
   });
 }

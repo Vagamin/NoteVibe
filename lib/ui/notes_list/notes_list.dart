@@ -148,6 +148,7 @@ class NotesList extends ConsumerWidget {
     final fontScale = ref.watch(noteFontSizeProvider).scale;
     final picked = ref.watch(selectionProvider);
     final manual = ref.watch(manualOrderProvider) && !archived && !trashed && query.isEmpty && (picked == null || Platform.isAndroid);
+    final attachmentCounts = ref.watch(storeProvider).attachmentCounts();
     if (notes.isEmpty) {
       return Center(
         child: Padding(
@@ -179,6 +180,7 @@ class NotesList extends ConsumerWidget {
       return NoteCard(
         key: ValueKey(n.id),
         note: n,
+        attachmentCount: attachmentCounts[n.id] ?? 0,
         folderName: folderNames == null ? null : folderNames[n.folderId] ?? 'Без папки',
         voice: n.isVoice ? ref.read(storeProvider).attachmentsFor(n.id).where((a) => a.mime.startsWith('audio/')).toList() : null,
         voiceService: ref.read(attachmentServiceProvider),
@@ -272,6 +274,7 @@ class NoteCard extends StatelessWidget {
   final bool selected;
   final bool large;
   final PreviewLines previewLines;
+  final int attachmentCount;
   final VoicePreview voicePreview;
   final double fontScale;
   final bool economy;
@@ -284,6 +287,7 @@ class NoteCard extends StatelessWidget {
 
   const NoteCard({
     super.key,
+    this.attachmentCount = 0,
     this.folderName,
     required this.note,
     this.voice,
@@ -325,6 +329,9 @@ class NoteCard extends StatelessWidget {
       height: 1.35,
     );
     final hasCode = parsedLines.any((line) => line.attributes['code-block'] != null);
+    final hasFooter = attachmentCount > 0 || note.important ||
+        (checkItems.isNotEmpty && previewLines != PreviewLines.titleOnly) ||
+        folderName != null;
     const warmAmber = Color(0xFFF59E0B);
     const amberText = Color(0xFFFBBF24);
     final selectedBorderColor = const Color(0xFF3B82F6);
@@ -502,83 +509,99 @@ class NoteCard extends StatelessWidget {
                     fontSize: (t.labelSmall?.fontSize ?? 11) * fontScale)),
               ),
             ],
-            const SizedBox(height: 8),
-            Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
-              Text(
-                formatShortDate(note.updatedAt),
-                style: t.bodySmall?.copyWith(
-                  color: isDark ? const Color(0xFF64748B) : s.outline,
-                  fontSize: (t.bodySmall?.fontSize ?? 12) * fontScale,
-                ),
-              ),
-              const SizedBox(width: 8),
-              if (note.important) ...[
-                Container(
-                  padding: EdgeInsets.symmetric(horizontal: 5 * fontScale, vertical: 1.5 * fontScale),
-                  decoration: BoxDecoration(
-                    color: warmAmber.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(4),
-                  ),
-                  child: Text(
-                    'ВАЖНОЕ',
-                    style: t.labelSmall?.copyWith(
-                      color: amberText,
-                      fontSize: 10 * fontScale,
-                      fontWeight: FontWeight.w600,
-                      letterSpacing: 0.5,
+            if (hasFooter) ...[
+              const SizedBox(height: 8),
+              Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
+                if (attachmentCount > 0) ...[
+                  Container(
+                    padding: EdgeInsets.symmetric(horizontal: 5 * fontScale, vertical: 1.5 * fontScale),
+                    decoration: BoxDecoration(
+                      color: (isDark ? const Color(0xFF2B3441) : s.surfaceContainerHighest).withValues(alpha: 0.5),
+                      borderRadius: BorderRadius.circular(4),
                     ),
-                  ),
-                ),
-                const SizedBox(width: 6),
-              ],
-              if (checkItems.isNotEmpty && previewLines != PreviewLines.titleOnly) ...[
-                Container(
-                  padding: EdgeInsets.symmetric(horizontal: 5 * fontScale, vertical: 1.5 * fontScale),
-                  decoration: BoxDecoration(
-                    color: (isDark ? const Color(0xFF2B3441) : s.surfaceContainerHighest).withValues(alpha: 0.5),
-                    borderRadius: BorderRadius.circular(4),
-                  ),
-                  child: Row(mainAxisSize: MainAxisSize.min, children: [
-                    Icon(Icons.checklist, size: 12 * fontScale, color: isDark ? const Color(0xFF94A3B8) : s.outline),
-                    SizedBox(width: 3 * fontScale),
-                    Text(
-                      '$doneCount/${checkItems.length}',
-                      style: t.labelSmall?.copyWith(
-                        color: isDark ? const Color(0xFF94A3B8) : s.outline,
-                        fontSize: 10 * fontScale,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                  ]),
-                ),
-                const SizedBox(width: 6),
-              ],
-              const Spacer(),
-              if (folderName != null)
-                Flexible(
-                  child: Align(
-                    alignment: Alignment.centerRight,
-                    child: Container(
-                      padding: EdgeInsets.symmetric(horizontal: 6 * fontScale, vertical: 1.5 * fontScale),
-                      decoration: BoxDecoration(
-                        color: (isDark ? const Color(0xFF2B3441) : s.surfaceContainerHighest).withValues(alpha: 0.4),
-                        borderRadius: BorderRadius.circular(4),
-                      ),
-                      child: Text(
-                        folderName!,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        textAlign: TextAlign.right,
+                    child: Row(mainAxisSize: MainAxisSize.min, children: [
+                      Icon(Icons.attach_file, size: 12 * fontScale, color: isDark ? const Color(0xFF94A3B8) : s.outline),
+                      SizedBox(width: 2 * fontScale),
+                      Text(
+                        '$attachmentCount',
                         style: t.labelSmall?.copyWith(
-                          color: isDark ? const Color(0xFF64748B) : s.outline,
+                          color: isDark ? const Color(0xFF94A3B8) : s.outline,
                           fontSize: 10 * fontScale,
                           fontWeight: FontWeight.w500,
                         ),
                       ),
+                    ]),
+                  ),
+                  const SizedBox(width: 6),
+                ],
+                if (note.important) ...[
+                  Container(
+                    padding: EdgeInsets.symmetric(horizontal: 5 * fontScale, vertical: 1.5 * fontScale),
+                    decoration: BoxDecoration(
+                      color: warmAmber.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                    child: Text(
+                      'ВАЖНОЕ',
+                      style: t.labelSmall?.copyWith(
+                        color: amberText,
+                        fontSize: 10 * fontScale,
+                        fontWeight: FontWeight.w600,
+                        letterSpacing: 0.5,
+                      ),
                     ),
                   ),
-                ),
-            ]),
+                  const SizedBox(width: 6),
+                ],
+                if (checkItems.isNotEmpty && previewLines != PreviewLines.titleOnly) ...[
+                  Container(
+                    padding: EdgeInsets.symmetric(horizontal: 5 * fontScale, vertical: 1.5 * fontScale),
+                    decoration: BoxDecoration(
+                      color: (isDark ? const Color(0xFF2B3441) : s.surfaceContainerHighest).withValues(alpha: 0.5),
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                    child: Row(mainAxisSize: MainAxisSize.min, children: [
+                      Icon(Icons.checklist, size: 12 * fontScale, color: isDark ? const Color(0xFF94A3B8) : s.outline),
+                      SizedBox(width: 3 * fontScale),
+                      Text(
+                        '$doneCount/${checkItems.length}',
+                        style: t.labelSmall?.copyWith(
+                          color: isDark ? const Color(0xFF94A3B8) : s.outline,
+                          fontSize: 10 * fontScale,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ]),
+                  ),
+                  const SizedBox(width: 6),
+                ],
+                const Spacer(),
+                if (folderName != null)
+                  Flexible(
+                    child: Align(
+                      alignment: Alignment.centerRight,
+                      child: Container(
+                        padding: EdgeInsets.symmetric(horizontal: 6 * fontScale, vertical: 1.5 * fontScale),
+                        decoration: BoxDecoration(
+                          color: (isDark ? const Color(0xFF2B3441) : s.surfaceContainerHighest).withValues(alpha: 0.4),
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                        child: Text(
+                          folderName!,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          textAlign: TextAlign.right,
+                          style: t.labelSmall?.copyWith(
+                            color: isDark ? const Color(0xFF64748B) : s.outline,
+                            fontSize: 10 * fontScale,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+              ]),
+            ],
           ]),
         ),
       ),

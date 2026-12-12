@@ -1,6 +1,8 @@
 import '../widgets/rounded_popup_menu_item.dart';
 import '../notes_list/folder_picker.dart';
+import '../notes_list/folder_transition.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -20,6 +22,7 @@ import '../widgets/transfers_button.dart';
 import '../widgets/note_info_button.dart';
 import '../widgets/reminder_button.dart';
 import '../widgets/update_banner.dart';
+import '../widgets/notevibe_heading.dart';
 import '../transfer/transfer_screen.dart';
 import 'dart:io';
 import '../attachments/attachments_panel.dart';
@@ -197,6 +200,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with WidgetsBindingObse
     final status = ref.watch(syncStatusProvider).value ?? sync.currentStatus;
     final selected = ref.watch(selectedNoteProvider);
     final selecting = ref.watch(selectionProvider);
+    final desktop = defaultTargetPlatform == TargetPlatform.windows;
+    final desktopFolders = desktop && ref.watch(foldersEnabledProvider);
+    final animateFolders = desktopFolders && selecting == null &&
+        ref.watch(searchQueryProvider).trim().isEmpty && !MediaQuery.disableAnimationsOf(context);
     final transferSelecting = ref.watch(transferSelectionProvider);
 
     final actions = <Widget>[
@@ -243,7 +250,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with WidgetsBindingObse
           elevation: 6,
           clipBehavior: Clip.antiAlias,
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(20),
+            borderRadius: BorderRadius.circular(14),
             side: BorderSide(
               color: Theme.of(context).colorScheme.outlineVariant.withValues(alpha: 0.5),
             ),
@@ -308,13 +315,18 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with WidgetsBindingObse
         ]),
       ),
       Expanded(
-        child: !wide && ref.watch(foldersEnabledProvider) && selecting == null && ref.watch(searchQueryProvider).trim().isEmpty
+        child: !wide && ref.watch(foldersEnabledProvider) &&
+            selecting == null && ref.watch(searchQueryProvider).trim().isEmpty
           ? BoardNotesPager(onOpen: (n) => _open(n, false))
-          : NotesList(
-          selectedId: wide ? selected : null,
-          large: !wide,
-          onOpen: (n) => _open(n, wide),
-        ),
+          : FolderTransition(
+              board: desktopFolders ? ref.watch(folderSelectionProvider) : null,
+              enabled: animateFolders,
+              child: NotesList(
+                selectedId: wide ? selected : null,
+                large: !wide,
+                onOpen: (n) => _open(n, wide),
+              ),
+            ),
       ),
     ]);
 
@@ -422,9 +434,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with WidgetsBindingObse
                       splashFactory: NoSplash.splashFactory,
                       overlayColor: const WidgetStatePropertyAll(Colors.transparent),
                       onTap: () => UpdateService.openUrl('https://github.com/$updateRepo'),
-                       child: const Padding(padding: EdgeInsets.symmetric(vertical: 8), child: Text('NoteVibe',
-                        maxLines: 1, overflow: TextOverflow.ellipsis,
-                        style: TextStyle(shadows: [Shadow(color: Color(0x30000000), offset: Offset(0, 2), blurRadius: 4)]))),
+                        child: const Padding(padding: EdgeInsets.symmetric(vertical: 8), child: NoteVibeHeading(
+                         style: TextStyle(shadows: [Shadow(color: Color(0x30000000), offset: Offset(0, 2), blurRadius: 4)]))),
                     )),
                    ]),
                    bottom: !_searchVisible ? null : PreferredSize(
@@ -497,29 +508,107 @@ class _EmptyEditor extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final s = Theme.of(context).colorScheme;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    const accentBlue = Color(0xFF3B82F6);
     return Center(
-      child: Column(mainAxisSize: MainAxisSize.min, children: [
-        Icon(Icons.sticky_note_2_outlined, size: 64, color: s.outlineVariant),
-        const SizedBox(height: 16),
-        Text('Выберите заметку или создайте новую', style: TextStyle(color: s.outline)),
-        const SizedBox(height: 16),
-        Wrap(alignment: WrapAlignment.center, spacing: 12, runSpacing: 12, children: [
-          FilledButton.icon(
-            onPressed: onCreate,
-            icon: const Icon(Icons.add),
-            label: const Text('Новая заметка  (Ctrl+N)'),
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(24),
+        child: Container(
+          constraints: const BoxConstraints(maxWidth: 420),
+          padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 36),
+          decoration: BoxDecoration(
+            color: isDark ? const Color(0xFF1A212A) : Colors.white,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(
+              color: isDark ? const Color(0xFF2B3441) : s.outlineVariant.withValues(alpha: 0.5),
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: accentBlue.withValues(alpha: isDark ? 0.06 : 0.04),
+                blurRadius: 24,
+                spreadRadius: 2,
+                offset: const Offset(0, 4),
+              ),
+            ],
           ),
-          OutlinedButton.icon(
-            onPressed: onCreateVoice,
-            icon: const Icon(Icons.mic),
-            label: const Text('Голосовая заметка'),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 64,
+                height: 64,
+                decoration: BoxDecoration(
+                  color: accentBlue.withValues(alpha: isDark ? 0.15 : 0.1),
+                  borderRadius: BorderRadius.circular(16),
+                  boxShadow: [
+                    BoxShadow(
+                      color: accentBlue.withValues(alpha: 0.25),
+                      blurRadius: 16,
+                      spreadRadius: 1,
+                    ),
+                  ],
+                ),
+                child: const Icon(
+                  Icons.description_outlined,
+                  size: 32,
+                  color: accentBlue,
+                ),
+              ),
+              const SizedBox(height: 20),
+              Text(
+                'Выберите заметку для просмотра или начните новую',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w500,
+                  color: isDark ? const Color(0xFF94A3B8) : s.onSurfaceVariant,
+                  height: 1.4,
+                ),
+              ),
+              const SizedBox(height: 24),
+              FilledButton.icon(
+                style: FilledButton.styleFrom(
+                  backgroundColor: accentBlue,
+                  foregroundColor: Colors.white,
+                  minimumSize: const Size(200, 42),
+                  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                ),
+                onPressed: onCreate,
+                icon: const Icon(Icons.add, size: 20),
+                label: const Text(
+                  'Новая заметка (Ctrl+N)',
+                  style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+                ),
+              ),
+              const SizedBox(height: 12),
+              Wrap(
+                alignment: WrapAlignment.center,
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                    ),
+                    onPressed: onCreateVoice,
+                    icon: const Icon(Icons.mic, size: 18),
+                    label: const Text('Голосовая заметка'),
+                  ),
+                  OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                    ),
+                    onPressed: () => showTransferMenu(context, ref),
+                    icon: const Icon(Icons.qr_code_2, size: 18),
+                    label: const Text('Разовая передача'),
+                  ),
+                ],
+              ),
+            ],
           ),
-          OutlinedButton.icon(
-            onPressed: () => showTransferMenu(context, ref),
-            icon: const Icon(Icons.qr_code_2), label: const Text('Разовая передача'),
-          ),
-        ]),
-      ]),
+        ),
+      ),
     );
   }
 }

@@ -12,7 +12,7 @@ class SyncStatusChip extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = Theme.of(context).colorScheme;
     final (IconData icon, Color color) = switch (status.state) {
-      SyncState.synced => (Icons.cloud_done_outlined, Colors.green),
+      SyncState.synced => (Icons.cloud_done_outlined, const Color(0xFF22C55E)),
       SyncState.syncing => (Icons.sync, s.primary),
       SyncState.offline => (Icons.cloud_off_outlined, s.outline),
       SyncState.conflict => (Icons.call_split, s.error),

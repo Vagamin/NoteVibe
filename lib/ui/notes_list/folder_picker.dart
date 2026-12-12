@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../domain/note.dart';
 import '../../data/note_store.dart';
 import '../providers.dart';
+import '../widgets/notevibe_heading.dart';
 import 'notes_list.dart';
 
 class FolderPicker extends ConsumerWidget {
@@ -63,8 +64,8 @@ class FolderPicker extends ConsumerWidget {
         onLongPress: () => _menu(context, ref),
         onSecondaryTap: () => _menu(context, ref),
         child: Padding(padding: const EdgeInsets.symmetric(vertical: 8),
-          child: Text(selected == null ? 'NoteVibe' : title,
-            maxLines: 1, overflow: TextOverflow.ellipsis)),
+           child: selected == null ? const NoteVibeHeading() : Text(title,
+             maxLines: 1, overflow: TextOverflow.ellipsis)),
       ));
       if (MediaQuery.sizeOf(context).width < 800) return heading;
       final boards = boardIds(store, folders: folders);

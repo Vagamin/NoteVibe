@@ -423,7 +423,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                setState(() {});
              },
            ),
-             UpdateCard(initialRelease: widget.initialRelease),
+              UpdateCard(initialRelease: widget.initialRelease),
              ]),
             ),
           ),

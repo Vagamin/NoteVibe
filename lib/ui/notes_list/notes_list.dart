@@ -49,30 +49,55 @@ class _SearchFieldState extends ConsumerState<SearchField> {
 
   @override
   Widget build(BuildContext context) {
-    return TextField(
-      controller: _c,
-      focusNode: widget.focusNode,
-      onChanged: (v) {
-        ref.read(searchQueryProvider.notifier).set(v);
-        setState(() {});
-      },
-      decoration: InputDecoration(
-        hintText: 'Поиск заметок',
-        isDense: true,
-        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-        fillColor: Theme.of(context).colorScheme.surfaceContainerLow,
-        prefixIcon: const Icon(Icons.search),
-        suffixIcon: _c.text.isEmpty
-            ? null
-            : IconButton(
-                tooltip: 'Очистить',
-                icon: const Icon(Icons.close),
-                onPressed: () {
-                  _c.clear();
-                  ref.read(searchQueryProvider.notifier).set('');
-                  setState(() {});
-                },
-              ),
+    final s = Theme.of(context).colorScheme;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return SizedBox(
+      height: 40,
+      child: TextField(
+        controller: _c,
+        focusNode: widget.focusNode,
+        onChanged: (v) {
+          ref.read(searchQueryProvider.notifier).set(v);
+          setState(() {});
+        },
+        style: const TextStyle(fontSize: 14),
+        decoration: InputDecoration(
+          hintText: 'Поиск или фильтр (Ctrl+F)',
+          hintStyle: TextStyle(
+            fontSize: 13,
+            color: isDark ? const Color(0xFF64748B) : s.outline,
+          ),
+          isDense: true,
+          contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          fillColor: s.surfaceContainerLow,
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(10),
+            borderSide: BorderSide(color: isDark ? const Color(0xFF2B3441) : s.outlineVariant.withValues(alpha: 0.5)),
+          ),
+          enabledBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(10),
+            borderSide: BorderSide(color: isDark ? const Color(0xFF2B3441) : s.outlineVariant.withValues(alpha: 0.5)),
+          ),
+          focusedBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(10),
+            borderSide: BorderSide(color: s.primary, width: 1.5),
+          ),
+          prefixIcon: Icon(Icons.search, size: 20, color: isDark ? const Color(0xFF94A3B8) : s.onSurfaceVariant),
+          prefixIconConstraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+          suffixIcon: _c.text.isEmpty
+              ? null
+              : IconButton(
+                  tooltip: 'Очистить',
+                  icon: const Icon(Icons.close, size: 18),
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                  onPressed: () {
+                    _c.clear();
+                    ref.read(searchQueryProvider.notifier).set('');
+                    setState(() {});
+                  },
+                ),
+        ),
       ),
     );
   }
@@ -293,74 +318,109 @@ class NoteCard extends StatelessWidget {
     }
     final checkItems = lines.where((l) => l.kind == 'checked' || l.kind == 'unchecked').toList();
     final doneCount = checkItems.where((l) => l.kind == 'checked').length;
-    final bodyStyle = t.bodyMedium?.copyWith(color: s.onSurfaceVariant, fontSize: 14 * fontScale);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final bodyStyle = t.bodyMedium?.copyWith(
+      color: isDark ? const Color(0xFF94A3B8) : s.onSurfaceVariant,
+      fontSize: 14 * fontScale,
+      height: 1.35,
+    );
     final hasCode = parsedLines.any((line) => line.attributes['code-block'] != null);
-    final importantColor = Colors.amber.shade700;
+    const warmAmber = Color(0xFFF59E0B);
+    const amberText = Color(0xFFFBBF24);
+    final selectedBorderColor = const Color(0xFF3B82F6);
+    final selectedBg = isDark ? const Color(0xFF1E293B) : Color.alphaBlend(selectedBorderColor.withValues(alpha: 0.08), Colors.white);
     final background = note.important
-        ? Color.alphaBlend(importantColor.withValues(alpha: 0.14), s.surfaceContainerLow)
+        ? Color.alphaBlend(warmAmber.withValues(alpha: isDark ? 0.08 : 0.06), s.surfaceContainerLow)
         : null;
+
+    final cardBorder = selected
+        ? Border.all(color: selectedBorderColor, width: 1.5)
+        : (note.important
+            ? Border.all(color: warmAmber.withValues(alpha: 0.35), width: 1.0)
+            : (economy ? null : Border.all(color: isDark ? const Color(0xFF2B3441) : s.outlineVariant.withValues(alpha: 0.5))));
+
     return Card(
-      color: selected ? s.primaryContainer : background,
-      shape: note.important
-          ? RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12),
-              side: BorderSide(color: importantColor.withValues(alpha: 0.6)),
-            )
-          : null,
+      color: selected ? selectedBg : background,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: BorderSide.none,
+      ),
       clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        splashFactory: economy ? NoSplash.splashFactory : null,
-        overlayColor: economy ? WidgetStateProperty.resolveWith((states) =>
-          states.contains(WidgetState.focused) ? s.primary.withValues(alpha: 0.12) : Colors.transparent) : null,
-        onTap: () {
-          if (onCtrlTap != null && HardwareKeyboard.instance.isControlPressed) {
-            onCtrlTap!();
-          } else {
-            onTap();
-          }
-        },
-        onLongPress: onLongPress,
-        child: Padding(
-          padding: EdgeInsets.all(large ? 18 : 14),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Row(children: [
-              if (checked != null) ...[
-                SelectDot(checked: checked!),
-                const SizedBox(width: 8),
-              ],
-              Expanded(
-                child: OverflowTitleHint(
-                  title: note.title.trim().isNotEmpty ? note.title : titleLines.any((line) => line.text.trim().isNotEmpty)
-                    ? titleLines.firstWhere((line) => line.text.trim().isNotEmpty).text : 'Без названия',
-                  style: (large ? t.titleMedium : t.titleSmall)?.copyWith(fontWeight: FontWeight.w600,
-                    fontSize: (large ? t.titleMedium?.fontSize : t.titleSmall?.fontSize)! * fontScale),
-                  child: note.title.trim().isEmpty && titleLines.any((line) => line.text.trim().isNotEmpty)
-                  ? NotePreviewText(
-                      line: titleLines.firstWhere((line) => line.text.trim().isNotEmpty),
+      child: Container(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(12),
+          border: cardBorder,
+        ),
+        foregroundDecoration: selected
+            ? BoxDecoration(
+                borderRadius: BorderRadius.circular(12),
+                border: const Border(
+                  left: BorderSide(color: Color(0xFF3B82F6), width: 3.5),
+                ),
+              )
+            : null,
+        child: InkWell(
+          splashFactory: economy ? NoSplash.splashFactory : null,
+          overlayColor: economy ? WidgetStateProperty.resolveWith((states) =>
+            states.contains(WidgetState.focused) ? s.primary.withValues(alpha: 0.12) : Colors.transparent) : null,
+          onTap: () {
+            if (onCtrlTap != null && HardwareKeyboard.instance.isControlPressed) {
+              onCtrlTap!();
+            } else {
+              onTap();
+            }
+          },
+          onLongPress: onLongPress,
+          child: Padding(
+            padding: EdgeInsets.all(large ? 18 : 14),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Row(children: [
+                if (checked != null) ...[
+                  SelectDot(checked: checked!),
+                  const SizedBox(width: 8),
+                ],
+                Expanded(
+                  child: OverflowTitleHint(
+                    title: note.title.trim().isNotEmpty ? note.title : titleLines.any((line) => line.text.trim().isNotEmpty)
+                      ? titleLines.firstWhere((line) => line.text.trim().isNotEmpty).text : 'Без названия',
+                    style: (large ? t.titleMedium : t.titleSmall)?.copyWith(
+                      fontWeight: FontWeight.w600,
+                      color: isDark ? const Color(0xFFF1F5F9) : null,
+                      fontSize: (large ? t.titleMedium?.fontSize : t.titleSmall?.fontSize)! * fontScale,
+                    ),
+                    child: note.title.trim().isEmpty && titleLines.any((line) => line.text.trim().isNotEmpty)
+                    ? NotePreviewText(
+                        line: titleLines.firstWhere((line) => line.text.trim().isNotEmpty),
+                        style: (large ? t.titleMedium : t.titleSmall)?.copyWith(
+                          fontWeight: FontWeight.w600,
+                          color: isDark ? const Color(0xFFF1F5F9) : null,
+                          fontSize: (large ? t.titleMedium?.fontSize : t.titleSmall?.fontSize)! * fontScale,
+                        ),
+                      )
+                    : Text(note.title.trim().isEmpty && hasCode ? 'Без названия' : note.displayTitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                       style: (large ? t.titleMedium : t.titleSmall)?.copyWith(
                         fontWeight: FontWeight.w600,
-                        fontSize: (large ? t.titleMedium?.fontSize : t.titleSmall?.fontSize)! * fontScale),
-                    )
-                  : Text(note.title.trim().isEmpty && hasCode ? 'Без названия' : note.displayTitle,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                     style: (large ? t.titleMedium : t.titleSmall)?.copyWith(
-                       fontWeight: FontWeight.w600,
-                       fontSize: (large ? t.titleMedium?.fontSize : t.titleSmall?.fontSize)! * fontScale,
-                      ))),
-              ),
-              if (note.hasConflict)
-                Padding(
-                  padding: const EdgeInsets.only(left: 8),
-                  child: Tooltip(
-                    message: 'Конфликт версий',
-                     child: Icon(Icons.call_split, size: 18 * fontScale, color: s.error),
+                        color: isDark ? const Color(0xFFF1F5F9) : null,
+                        fontSize: (large ? t.titleMedium?.fontSize : t.titleSmall?.fontSize)! * fontScale,
+                      ),
+                    ),
                   ),
                 ),
-              SizedBox(width: 8 * fontScale),
-              Text(formatShortDate(note.updatedAt), style: t.bodySmall?.copyWith(
-                color: s.outline, fontSize: (t.bodySmall?.fontSize ?? 12) * fontScale)),
-            ]),
+                if (note.important) ...[
+                  SizedBox(width: 6 * fontScale),
+                  Icon(Icons.star, size: 16 * fontScale, color: warmAmber),
+                ],
+                if (note.hasConflict)
+                  Padding(
+                    padding: const EdgeInsets.only(left: 8),
+                    child: Tooltip(
+                      message: 'Конфликт версий',
+                      child: Icon(Icons.call_split, size: 18 * fontScale, color: s.error),
+                    ),
+                  ),
+              ]),
             if (shown.isNotEmpty) ...[
               const SizedBox(height: 6),
               for (final l in shown)
@@ -428,15 +488,6 @@ class NoteCard extends StatelessWidget {
                    fontSize: (t.labelSmall?.fontSize ?? 11) * fontScale)),
               ]),
             ],
-            if (note.important && checkItems.isNotEmpty && previewLines != PreviewLines.titleOnly) ...[
-              const SizedBox(height: 4),
-              Row(children: [
-                 Icon(Icons.checklist, size: 14 * fontScale, color: s.outline),
-                const SizedBox(width: 4),
-                 Text('$doneCount из ${checkItems.length}', style: t.labelSmall?.copyWith(color: s.outline,
-                   fontSize: (t.labelSmall?.fontSize ?? 11) * fontScale)),
-              ]),
-            ],
             if (hasCode) ...[
               const SizedBox(height: 6),
               Container(
@@ -451,34 +502,86 @@ class NoteCard extends StatelessWidget {
                     fontSize: (t.labelSmall?.fontSize ?? 11) * fontScale)),
               ),
             ],
-            if (folderName != null || note.important || (checkItems.isNotEmpty && previewLines != PreviewLines.titleOnly)) ...[
-              const SizedBox(height: 6),
-              Row(children: [
-                if (note.important) ...[
-                  Icon(Icons.star, size: 14 * fontScale, color: importantColor),
-                  const SizedBox(width: 4),
-                  Text('ВАЖНОЕ', style: t.labelSmall?.copyWith(color: importantColor,
-                    fontSize: (t.labelSmall?.fontSize ?? 11) * fontScale,
-                    fontWeight: FontWeight.w600, letterSpacing: 0.6)),
-                  const SizedBox(width: 8),
-                ] else if (checkItems.isNotEmpty && previewLines != PreviewLines.titleOnly) ...[
-                  Icon(Icons.checklist, size: 14 * fontScale, color: s.outline),
-                 SizedBox(width: 4 * fontScale),
-                 Text('$doneCount из ${checkItems.length}', style: t.labelSmall?.copyWith(color: s.outline,
-                   fontSize: (t.labelSmall?.fontSize ?? 11) * fontScale)),
-                 SizedBox(width: 8 * fontScale),
-                ],
-                Expanded(child: folderName == null ? const SizedBox.shrink() : Text(folderName!,
-                  textAlign: TextAlign.right, maxLines: 1, overflow: TextOverflow.ellipsis,
-                  style: t.labelSmall?.copyWith(color: s.outline, fontSize: (t.labelSmall?.fontSize ?? 11) * fontScale))),
-              ]),
-            ],
+            const SizedBox(height: 8),
+            Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
+              Text(
+                formatShortDate(note.updatedAt),
+                style: t.bodySmall?.copyWith(
+                  color: isDark ? const Color(0xFF64748B) : s.outline,
+                  fontSize: (t.bodySmall?.fontSize ?? 12) * fontScale,
+                ),
+              ),
+              const SizedBox(width: 8),
+              if (note.important) ...[
+                Container(
+                  padding: EdgeInsets.symmetric(horizontal: 5 * fontScale, vertical: 1.5 * fontScale),
+                  decoration: BoxDecoration(
+                    color: warmAmber.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                  child: Text(
+                    'ВАЖНОЕ',
+                    style: t.labelSmall?.copyWith(
+                      color: amberText,
+                      fontSize: 10 * fontScale,
+                      fontWeight: FontWeight.w600,
+                      letterSpacing: 0.5,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 6),
+              ],
+              if (checkItems.isNotEmpty && previewLines != PreviewLines.titleOnly) ...[
+                Container(
+                  padding: EdgeInsets.symmetric(horizontal: 5 * fontScale, vertical: 1.5 * fontScale),
+                  decoration: BoxDecoration(
+                    color: (isDark ? const Color(0xFF2B3441) : s.surfaceContainerHighest).withValues(alpha: 0.5),
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                    Icon(Icons.checklist, size: 12 * fontScale, color: isDark ? const Color(0xFF94A3B8) : s.outline),
+                    SizedBox(width: 3 * fontScale),
+                    Text(
+                      '$doneCount/${checkItems.length}',
+                      style: t.labelSmall?.copyWith(
+                        color: isDark ? const Color(0xFF94A3B8) : s.outline,
+                        fontSize: 10 * fontScale,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ]),
+                ),
+                const SizedBox(width: 6),
+              ],
+              const Spacer(),
+              if (folderName != null)
+                Flexible(
+                  child: Container(
+                    padding: EdgeInsets.symmetric(horizontal: 6 * fontScale, vertical: 1.5 * fontScale),
+                    decoration: BoxDecoration(
+                      color: (isDark ? const Color(0xFF2B3441) : s.surfaceContainerHighest).withValues(alpha: 0.4),
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                    child: Text(
+                      folderName!,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: t.labelSmall?.copyWith(
+                        color: isDark ? const Color(0xFF94A3B8) : s.outline,
+                        fontSize: 10 * fontScale,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ),
+                ),
+            ]),
           ]),
         ),
       ),
-    );
-    });
-  }
+    ),
+  );
+  });
+}
 }
 
 /// Cache only while this card is mounted. Metadata changes and inherited theme

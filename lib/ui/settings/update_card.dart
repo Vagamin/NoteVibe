@@ -283,7 +283,6 @@ class _UpdateCardState extends State<UpdateCard> with WidgetsBindingObserver {
       _Phase.downloading => 'Загрузка ${_asset?.name} · ${(_progress * 100).round()}%',
       _Phase.failed => _error ?? 'Ошибка',
     };
-
     return Card(
       margin: const EdgeInsets.symmetric(vertical: 4),
       child: Padding(

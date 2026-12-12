@@ -3,6 +3,8 @@ import 'dart:convert';
 import '../../domain/attachment.dart';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
+import 'package:flutter/gestures.dart' show kSecondaryMouseButton;
 import 'package:flutter/services.dart';
 import 'package:flutter_quill/flutter_quill.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -19,6 +21,7 @@ import 'format_glyph.dart';
 import 'code_dialog.dart';
 import 'code_blocks.dart';
 import 'note_boundaries.dart';
+import 'web_link_menu.dart';
 import '../theme/code_style.dart';
 import '../widgets/overflow_title_hint.dart';
 import 'dart:io';
@@ -50,6 +53,14 @@ class NoteEditorState extends ConsumerState<NoteEditor> with WidgetsBindingObser
   bool _hideCodeCaret = false;
   bool _canJump = false;
   bool _codePointerInteraction = false;
+  Offset? _contextClick;
+
+  Widget _windowsContextMenu(BuildContext context, QuillRawEditorState state) {
+    final click = _contextClick;
+    _contextClick = null;
+    final offset = click == null ? null : state.renderEditor.getPositionForOffset(click).offset;
+    return webLinkContextMenu(context, state, editorWebLink(_quill, clickedOffset: offset));
+  }
 
   void _copySelectedText() {
     final selection = _quill.selection;
@@ -584,11 +595,16 @@ class NoteEditorState extends ConsumerState<NoteEditor> with WidgetsBindingObser
                   VoicePanel(noteId: widget.noteId)
                 else
                    Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                   QuillEditor(
+                    Listener(
+                    onPointerDown: defaultTargetPlatform == TargetPlatform.windows ? (event) {
+                      _contextClick = (event.buttons & kSecondaryMouseButton) != 0 ? event.position : null;
+                    } : null,
+                    child: QuillEditor(
                     controller: _quill,
                     focusNode: _editorFocus,
                     scrollController: _quillScroll,
-                       config: QuillEditorConfig(
+                        config: QuillEditorConfig(
+                          contextMenuBuilder: defaultTargetPlatform == TargetPlatform.windows ? _windowsContextMenu : null,
                          onTapDown: (_, _) => _codePointerInteraction,
                          onTapUp: (_, _) => _codePointerInteraction,
                          customActions: {
@@ -627,7 +643,7 @@ class NoteEditorState extends ConsumerState<NoteEditor> with WidgetsBindingObser
                       placeholder: 'Начните писать…',
                       padding: const EdgeInsets.only(bottom: 16),
                        customStyles: _styles(context),
-                     ),
+                    )),
                    ),
                    ]),
                  NoteBoundary(style: _store.getSetting('note_boundary_style') ?? 'full',

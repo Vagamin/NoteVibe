@@ -143,7 +143,7 @@ class AttachmentService {
   }
 
   /// Explicit plaintext export for cross-application clipboard interoperability.
-  Future<void> copyToClipboard(Attachment a) async {
+  Future<bool> copyToClipboard(Attachment a) async {
     final bytes = await _verifiedBytes(a);
     final temp = await getTemporaryDirectory();
     final name = p.basename(a.name.replaceAll('\\', '/'));
@@ -154,12 +154,63 @@ class AttachmentService {
       await const MethodChannel('notevibe/update').invokeMethod<void>('attachmentClipboard', {
         'path': target.path, 'name': a.label, 'mime': a.mime,
       });
+      return false;
     } else if (Platform.isWindows) {
-      final escaped = target.path.replaceAll("'", "''");
-      final script = "Add-Type -AssemblyName System.Windows.Forms; \$files=New-Object System.Collections.Specialized.StringCollection; [void]\$files.Add('$escaped'); [System.Windows.Forms.Clipboard]::SetFileDropList(\$files)";
+      final script = "\$image = ${a.isImage ? r'$true' : r'$false'}\n" r'''
+$ErrorActionPreference = 'Stop'
+$path = $env:NOTEVIBE_CLIPBOARD_PATH
+Add-Type -AssemblyName System.Windows.Forms
+$data = New-Object System.Windows.Forms.DataObject
+$files = New-Object System.Collections.Specialized.StringCollection
+[void]$files.Add($path)
+$data.SetFileDropList($files)
+$source = $null
+$preview = $null
+$png = $null
+$dib = $null
+$hasImage = $false
+try {
+  if ($image) {
+    try {
+      Add-Type -AssemblyName System.Drawing
+      $source = [System.Drawing.Image]::FromFile($path)
+      # Clipboard history caps items at 4 MB. Keep the bitmap below that,
+      # while FileDrop still points at the original, full-resolution file.
+      $scale = [Math]::Min(1.0, 960.0 / [Math]::Max($source.Width, $source.Height))
+      $width = [Math]::Max(1, [int]($source.Width * $scale))
+      $height = [Math]::Max(1, [int]($source.Height * $scale))
+      $preview = [System.Drawing.Bitmap]::new($source, $width, $height)
+      $png = [System.IO.MemoryStream]::new()
+      $preview.Save($png, [System.Drawing.Imaging.ImageFormat]::Png)
+      $png.Position = 0
+      $bmp = [System.IO.MemoryStream]::new()
+      try {
+        $preview.Save($bmp, [System.Drawing.Imaging.ImageFormat]::Bmp)
+        $bytes = $bmp.ToArray()
+        # CF_DIB is BMP data without the 14-byte file header.
+        $dib = [System.IO.MemoryStream]::new($bytes, 14, $bytes.Length - 14)
+      } finally { $bmp.Dispose() }
+      $data.SetData('DeviceIndependentBitmap', $false, $dib)
+      $data.SetData('PNG', $false, $png)
+      $hasImage = $true
+    } catch {
+      # Windows may not decode this image format; still copy the file.
+    }
+  }
+  [System.Windows.Forms.Clipboard]::SetDataObject($data, $true, 10, 50)
+  if ($hasImage) { Write-Output 'image' }
+} finally {
+  if ($null -ne $dib) { $dib.Dispose() }
+  if ($null -ne $png) { $png.Dispose() }
+  if ($null -ne $preview) { $preview.Dispose() }
+  if ($null -ne $source) { $source.Dispose() }
+}
+''';
       final encoded = base64Encode([for (final unit in script.codeUnits) ...[unit & 255, unit >> 8]]);
-      final result = await Process.run('powershell.exe', ['-NoProfile', '-STA', '-EncodedCommand', encoded]);
+      final result = await Process.run('powershell.exe', ['-NoProfile', '-STA', '-EncodedCommand', encoded],
+        environment: {'NOTEVIBE_CLIPBOARD_PATH': target.path});
       if (result.exitCode != 0) throw const FileSystemException('Не удалось скопировать файл в буфер обмена');
+      return (result.stdout as String).trim() == 'image';
     } else {
       throw UnsupportedError('Копирование файлов поддерживается на Android и Windows');
     }

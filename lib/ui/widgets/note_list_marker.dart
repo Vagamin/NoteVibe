@@ -1,0 +1,77 @@
+import 'package:flutter/material.dart';
+
+/// A shared gutter keeps bullets and checklist text aligned in both views.
+class NoteListMarker extends StatelessWidget {
+  final String kind;
+  final double fontSize;
+  final double lineHeight;
+  final VoidCallback? onTap;
+
+  const NoteListMarker({
+    super.key,
+    required this.kind,
+    required this.fontSize,
+    required this.lineHeight,
+    this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final size = MediaQuery.textScalerOf(context).scale(fontSize);
+    final checked = kind == 'checked';
+    final mark = SizedBox(
+      width: size * 1.65,
+      // Use the height of one line, even when the item wraps. A small
+      // optical offset accounts for the font's extra space below the baseline.
+      height: size * lineHeight,
+      child: Padding(
+        padding: EdgeInsets.only(top: size * 0.18),
+        child: Align(
+          alignment: const Alignment(-0.25, 0),
+          child: kind == 'bullet'
+              ? DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: colors.primary,
+                    shape: BoxShape.circle,
+                  ),
+                  child: SizedBox.square(dimension: size * 0.34),
+                )
+              : Container(
+                  width: size * 0.91,
+                  height: size * 0.91,
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(size * 0.23),
+                    border: Border.all(
+                      color: checked ? colors.primary : colors.outline,
+                      width: 1.4,
+                    ),
+                    color: checked ? colors.primary : null,
+                  ),
+                  child: checked
+                      ? Icon(
+                          Icons.check_rounded,
+                          size: size * 0.73,
+                          color: colors.onPrimary,
+                        )
+                      : null,
+                ),
+        ),
+      ),
+    );
+    if (kind == 'bullet') return ExcludeSemantics(child: mark);
+    return Semantics(
+      checked: checked,
+      label: 'Пункт списка',
+      onTap: onTap,
+      child: onTap == null
+          ? mark
+          : GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              excludeFromSemantics: true,
+              onTap: onTap,
+              child: mark,
+            ),
+    );
+  }
+}

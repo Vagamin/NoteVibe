@@ -25,6 +25,7 @@ import 'web_link_menu.dart';
 import '../theme/code_style.dart';
 import '../widgets/overflow_title_hint.dart';
 import 'dart:io';
+import '../widgets/note_list_marker.dart';
 
 
 /// Editor for a single note with debounced autosave.
@@ -460,6 +461,7 @@ class NoteEditorState extends ConsumerState<NoteEditor> with WidgetsBindingObser
       return const Center(child: Text('Заметка удалена'));
     }
     final hasConflict = _store.conflictsFor(widget.noteId).isNotEmpty;
+    final fontScale = ref.watch(noteFontSizeProvider).scale;
     final hasCode = _quill.document.toDelta().toJson().any((op) {
       final insert = op['insert'];
       return (insert is Map && insert.containsKey(codeEmbedKey)) ||
@@ -643,6 +645,20 @@ class NoteEditorState extends ConsumerState<NoteEditor> with WidgetsBindingObser
                       placeholder: 'Начните писать…',
                       padding: const EdgeInsets.only(bottom: 16),
                        customStyles: _styles(context),
+                       // Quill's list gutter hook; other blocks keep their default markers.
+                       // ignore: experimental_member_use
+                       customLeadingBlockBuilder: (line, config) {
+                         final kind = line.style.attributes[Attribute.list.key]?.value;
+                         if (kind != 'bullet' && kind != 'checked' && kind != 'unchecked') return null;
+                         return NoteListMarker(
+                           kind: kind as String,
+                           fontSize: 17 * fontScale,
+                           lineHeight: 1.5,
+                           onTap: config.enabled == true
+                               ? () => config.onCheckboxTap(kind != 'checked')
+                               : null,
+                         );
+                       },
                     )),
                    ),
                    ]),
@@ -673,7 +689,7 @@ class NoteEditorState extends ConsumerState<NoteEditor> with WidgetsBindingObser
     DefaultTextBlockStyle? scaled(DefaultTextBlockStyle? style) => style?.copyWith(
       style: style.style.copyWith(fontSize: (style.style.fontSize ?? 17) * scale));
     return DefaultStyles(
-      lists: defaults.lists?.copyWith(style: base, checkboxUIBuilder: _StableCheckboxBuilder(scale)),
+       lists: defaults.lists?.copyWith(style: base),
       h1: scaled(defaults.h1), h2: scaled(defaults.h2), h3: scaled(defaults.h3),
       h4: scaled(defaults.h4), h5: scaled(defaults.h5), h6: scaled(defaults.h6),
        quote: scaled(defaults.quote),
@@ -697,20 +713,6 @@ class NoteEditorState extends ConsumerState<NoteEditor> with WidgetsBindingObser
       ),
     );
   }
-}
-
-// Avoid ink animations migrating between list blocks when Quill rebuilds them.
-class _StableCheckboxBuilder extends QuillCheckboxBuilder {
-  final double scale;
-  _StableCheckboxBuilder(this.scale);
-  @override
-  Widget build({required BuildContext context, required bool isChecked, required ValueChanged<bool> onChanged}) =>
-    Semantics(checked: isChecked, label: 'Пункт списка', onTap: () => onChanged(!isChecked), child: GestureDetector(
-      behavior: HitTestBehavior.opaque, onTap: () => onChanged(!isChecked),
-      child: Padding(padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-        child: Icon(isChecked ? Icons.check_box : Icons.check_box_outline_blank, size: 22 * scale,
-          color: isChecked ? Theme.of(context).colorScheme.primary : Theme.of(context).colorScheme.outline)),
-    ));
 }
 
 class _ConflictBanner extends StatelessWidget {

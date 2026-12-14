@@ -1,4 +1,5 @@
 import 'dart:io';
+import '../widgets/note_list_marker.dart';
 import 'note_preview_text.dart';
 import '../widgets/overflow_title_hint.dart';
 
@@ -106,6 +107,7 @@ class _SearchFieldState extends ConsumerState<SearchField> {
 class NotesList extends ConsumerWidget {
   final String? selectedId;
   final ValueChanged<Note> onOpen;
+  final void Function(Note, Offset)? onContextMenu;
   final bool large;
 
   /// Shows archived notes instead of the main list.
@@ -119,6 +121,7 @@ class NotesList extends ConsumerWidget {
   const NotesList({
     super.key,
     required this.onOpen,
+    this.onContextMenu,
     this.selectedId,
     this.large = false,
     this.archived = false,
@@ -202,6 +205,8 @@ class NotesList extends ConsumerWidget {
             ? null
             : () => ref.read(selectionProvider.notifier).toggle(n.id),
         onCtrlTap: () => ref.read(selectionProvider.notifier).toggle(n.id),
+        onContextMenu: selecting || onContextMenu == null
+            ? null : (details) => onContextMenu!(n, details.globalPosition),
       );
     }
 
@@ -284,6 +289,7 @@ class NoteCard extends StatelessWidget {
   final VoidCallback onTap;
   final VoidCallback? onLongPress;
   final VoidCallback? onCtrlTap;
+  final GestureTapDownCallback? onContextMenu;
 
   const NoteCard({
     super.key,
@@ -301,6 +307,7 @@ class NoteCard extends StatelessWidget {
     this.economy = false,
     this.onLongPress,
     this.onCtrlTap,
+    this.onContextMenu,
   });
 
   @override
@@ -378,6 +385,7 @@ class NoteCard extends StatelessWidget {
             }
           },
           onLongPress: onLongPress,
+          onSecondaryTapDown: onContextMenu,
           child: Padding(
             padding: EdgeInsets.all(large ? 18 : 14),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -434,29 +442,12 @@ class NoteCard extends StatelessWidget {
                 Padding(
                   padding: const EdgeInsets.only(bottom: 2),
                   child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    if (l.kind == 'checked' || l.kind == 'unchecked') ...[
-                      Padding(
-                        padding: const EdgeInsets.only(top: 2),
-                        child: Icon(
-                          l.kind == 'checked' ? Icons.check_box : Icons.check_box_outline_blank,
-                          size: 16 * fontScale,
-                          color: l.kind == 'checked' ? s.primary : s.outline,
-                        ),
-                      ),
-                      const SizedBox(width: 6),
-                     ] else if (l.kind == 'ordered') ...[
+                     if (l.kind == 'checked' || l.kind == 'unchecked' || l.kind == 'bullet')
+                       NoteListMarker(kind: l.kind, fontSize: 14 * fontScale, lineHeight: bodyStyle?.height ?? 1.35)
+                     else if (l.kind == 'ordered') ...[
                        Padding(padding: const EdgeInsets.only(right: 6),
                           child: Text('${orderedNumbers[l]}.', style: bodyStyle)),
-                     ] else if (l.kind == 'bullet') ...[
-                      Padding(
-                        padding: EdgeInsets.only(top: 7 * fontScale, left: 4, right: 8),
-                        child: Container(
-                          width: 5 * fontScale,
-                          height: 5 * fontScale,
-                          decoration: BoxDecoration(color: s.outline, shape: BoxShape.circle),
-                        ),
-                      ),
-                    ],
+                     ],
                     Expanded(
                        child: NotePreviewText(line: l, style: bodyStyle, unlimited: previewLines.lines < 0),
                     ),

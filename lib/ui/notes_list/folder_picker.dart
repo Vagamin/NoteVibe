@@ -9,7 +9,37 @@ import 'notes_list.dart';
 class FolderPicker extends ConsumerWidget {
   const FolderPicker({super.key});
 
-  Future<void> _name(BuildContext context, WidgetRef ref, [Note? folder, Set<String>? moveIds]) async {
+  static Future<void> moveNote(BuildContext context, WidgetRef ref, Note note) async {
+    final store = ref.read(storeProvider);
+    final folders = store.listFolders();
+    final choice = await showDialog<String>(context: context, builder: (c) => SimpleDialog(
+      title: const Text('Переместить в папку'),
+      contentPadding: const EdgeInsets.fromLTRB(12, 12, 12, 16),
+      children: [
+        _FolderOption(icon: Icons.folder_off_outlined, title: 'Без папки',
+          selected: note.folderId == null || !folders.any((f) => f.id == note.folderId), onTap: () => Navigator.pop(c, '')),
+        for (final folder in folders)
+          _FolderOption(icon: Icons.folder_outlined, title: folder.title,
+            selected: folder.id == note.folderId, onTap: () => Navigator.pop(c, folder.id)),
+        const Divider(height: 16),
+        _FolderOption(icon: Icons.create_new_folder_outlined,
+          title: folders.length >= NoteStore.maxFolders ? 'Лимит: 20 папок' : 'Создать папку',
+          onTap: folders.length >= NoteStore.maxFolders ? null : () => Navigator.pop(c, '@new')),
+      ],
+    ));
+    if (choice == null || !context.mounted) return;
+    final current = store.getNote(note.id);
+    if (current == null || current.deleted || current.trashedAt != null || current.archived) return;
+    if (choice == '@new') {
+      await _name(context, ref, null, {note.id}, true);
+    } else if (choice.isEmpty || store.listFolders().any((f) => f.id == choice)) {
+      store.moveToFolder([note.id], choice.isEmpty ? null : choice);
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Папка больше недоступна')));
+    }
+  }
+
+  static Future<void> _name(BuildContext context, WidgetRef ref, [Note? folder, Set<String>? moveIds, bool keepBoard = false]) async {
     if (folder == null && ref.read(storeProvider).listFolders().length >= NoteStore.maxFolders) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Можно создать не больше 20 папок')));
       return;
@@ -24,16 +54,16 @@ class FolderPicker extends ConsumerWidget {
       actions: [TextButton(onPressed: () => Navigator.pop(c), child: const Text('Отмена')),
         FilledButton(onPressed: () { if (controller.text.trim().isNotEmpty) Navigator.pop(c, controller.text.trim()); }, child: const Text('Сохранить'))],
     ));
-    if (name != null) {
+    if (name != null && context.mounted) {
       final store = ref.read(storeProvider);
       if (folder == null) {
         try {
           final created = store.createFolder(name);
           if (moveIds != null) {
             store.moveToFolder(moveIds, created.id);
-            ref.read(selectionProvider.notifier).clear();
+            if (!keepBoard) ref.read(selectionProvider.notifier).clear();
           }
-          ref.read(folderSelectionProvider.notifier).select(created.id);
+          if (!keepBoard) ref.read(folderSelectionProvider.notifier).select(created.id);
         } on StateError catch (error) {
           if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.message)));
         }

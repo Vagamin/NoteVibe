@@ -184,13 +184,47 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with WidgetsBindingObse
         ],
       ),
     );
-    if (ok != true) return;
+    if (ok != true || !mounted) return;
     final selectedNote = ref.read(selectedNoteProvider);
     store.removeNotes(ids);
     if (selectedNote != null && ids.contains(selectedNote)) {
       ref.read(selectedNoteProvider.notifier).select(null);
     }
     ref.read(selectionProvider.notifier).clear();
+  }
+
+  Future<void> _noteMenu(Note note, Offset position) async {
+    final theme = Theme.of(context);
+    final overlay = Navigator.of(context).overlay!.context.findRenderObject()! as RenderBox;
+    final point = overlay.globalToLocal(position);
+    final action = await showMenu<String>(
+      context: context,
+      position: RelativeRect.fromSize(point & Size.zero, overlay.size),
+      constraints: const BoxConstraints(minWidth: 248, maxWidth: 360),
+      menuPadding: const EdgeInsets.all(8),
+      color: theme.cardTheme.color,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14),
+        side: BorderSide(color: theme.colorScheme.outlineVariant)),
+      items: [
+        RoundedPopupMenuItem(value: 'delete', child: _HomeMenuLabel(icon: Icons.delete_outline,
+          text: ref.read(storeProvider).trashDays == 0 ? 'Удалить заметку…' : 'Удалить заметку в корзину')),
+        const RoundedPopupMenuItem(value: 'archive', child: _HomeMenuLabel(icon: Icons.archive_outlined, text: 'Отправить в архив')),
+        if (ref.read(foldersEnabledProvider))
+          const RoundedPopupMenuItem(value: 'move', child: _HomeMenuLabel(icon: Icons.drive_file_move_outlined, text: 'Переместить в папку…')),
+      ],
+    );
+    if (!mounted || action == null) return;
+    final current = ref.read(storeProvider).getNote(note.id);
+    if (current == null || current.deleted || current.trashedAt != null || current.archived) return;
+    switch (action) {
+      case 'delete':
+        await _bulkDelete({note.id});
+      case 'archive':
+        _bulkArchive({note.id});
+        if (ref.read(selectedNoteProvider) == note.id) ref.read(selectedNoteProvider.notifier).select(null);
+      case 'move':
+        await FolderPicker.moveNote(context, ref, current);
+    }
   }
 
   @override
@@ -202,8 +236,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with WidgetsBindingObse
     final selecting = ref.watch(selectionProvider);
     final desktop = defaultTargetPlatform == TargetPlatform.windows;
     final desktopFolders = desktop && ref.watch(foldersEnabledProvider);
-    final animateFolders = desktopFolders && selecting == null &&
-        ref.watch(searchQueryProvider).trim().isEmpty && !MediaQuery.disableAnimationsOf(context);
+    final desktopBoard = desktopFolders && selecting == null && ref.watch(searchQueryProvider).trim().isEmpty;
+    final board = desktopBoard ? ref.watch(folderSelectionProvider) : null;
+    final animateFolders = desktopBoard && ref.watch(performanceModeProvider) != PerformanceMode.economy &&
+        !MediaQuery.disableAnimationsOf(context);
     final transferSelecting = ref.watch(transferSelectionProvider);
 
     final actions = <Widget>[
@@ -315,16 +351,21 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with WidgetsBindingObse
         ]),
       ),
       Expanded(
-        child: !wide && ref.watch(foldersEnabledProvider) &&
+        child: !desktop && !wide && ref.watch(foldersEnabledProvider) &&
             selecting == null && ref.watch(searchQueryProvider).trim().isEmpty
           ? BoardNotesPager(onOpen: (n) => _open(n, false))
           : FolderTransition(
-              board: desktopFolders ? ref.watch(folderSelectionProvider) : null,
+               board: board,
+               boards: desktopBoard ? boardIds(ref.watch(storeProvider), folders: ref.watch(foldersProvider)) : const [],
               enabled: animateFolders,
-              child: NotesList(
-                selectedId: wide ? selected : null,
-                large: !wide,
-                onOpen: (n) => _open(n, wide),
+               child: NotesList(
+                 key: desktopBoard ? PageStorageKey(('desktop-board', board)) : null,
+                 filterBoard: desktopBoard,
+                 boardId: board,
+                 selectedId: wide ? selected : null,
+                 large: !wide,
+                 onOpen: (n) => _open(n, wide),
+                 onContextMenu: desktop ? _noteMenu : null,
               ),
             ),
       ),
@@ -497,7 +538,7 @@ class _HomeMenuLabel extends StatelessWidget {
   Widget build(BuildContext context) => Row(children: [
     Icon(icon, size: 20, color: Theme.of(context).colorScheme.onSurfaceVariant),
     const SizedBox(width: 14),
-    Text(text, style: Theme.of(context).textTheme.bodyLarge),
+    Flexible(child: Text(text, style: Theme.of(context).textTheme.bodyLarge)),
   ]);
 }
 

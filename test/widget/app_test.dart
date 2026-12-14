@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:notevibe/ui/widgets/note_list_marker.dart';
 import 'dart:io';
 import 'dart:ui' show PointerDeviceKind;
 
@@ -492,21 +493,25 @@ void main() {
       for (final text in ['Первый', 'Средний', 'Последний']) ...[
         {'insert': text}, {'insert': '\n', 'attributes': {'list': 'unchecked'}},
       ],
-    ]), plainText: 'Первый\nСредний\nПоследний\n');
+       {'insert': 'Маркер'}, {'insert': '\n', 'attributes': {'list': 'bullet'}},
+     ]), plainText: 'Первый\nСредний\nПоследний\nМаркер\n');
     await pumpApp(tester, s);
     await tester.tap(find.text('Список без мигания'));
     await tester.pumpAndSettle();
     final controller = tester.widget<QuillEditor>(find.byType(QuillEditor)).controller;
-    final boxes = find.descendant(of: find.byType(QuillEditor), matching: find.byIcon(Icons.check_box_outline_blank));
-    expect(boxes, findsNWidgets(3));
+     Finder markers(String kind) => find.descendant(of: find.byType(QuillEditor),
+       matching: find.byWidgetPredicate((w) => w is NoteListMarker && w.kind == kind));
+     final boxes = markers('unchecked');
+     expect(boxes, findsNWidgets(3));
+     expect(tester.getSize(boxes.first), tester.getSize(markers('bullet')));
     await tester.tap(boxes.first);
     await tester.pump();
-    expect(find.descendant(of: find.byType(QuillEditor), matching: find.byIcon(Icons.check_box)), findsOneWidget);
+     expect(markers('checked'), findsOneWidget);
     expect(boxes, findsNWidgets(2));
     await tester.pump(const Duration(milliseconds: 600));
     expect(tester.widget<QuillEditor>(find.byType(QuillEditor)).controller, same(controller));
     final delta = controller.document.toDelta().toJson();
-    expect((delta.last['attributes'] as Map)['list'], 'unchecked');
+     expect((delta[delta.length - 3]['attributes'] as Map)['list'], 'unchecked');
   });
 
   testWidgets('note dates are hidden behind information button', (tester) async {

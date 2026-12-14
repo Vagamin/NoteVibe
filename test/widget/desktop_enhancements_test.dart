@@ -16,7 +16,7 @@ import 'app_test.dart' show makeServices, pumpApp;
 void main() {
   setUpAll(() => initializeDateFormatting('ru'));
 
-  testWidgets('Windows folder transition animates only the live list and respects economy', (tester) async {
+  testWidgets('Windows slides old and new boards and respects economy', (tester) async {
     final services = (await tester.runAsync(makeServices))!;
     services.store.setSetting('updates_auto', 'false');
     final folder = services.store.createFolder('Тестовая папка');
@@ -25,27 +25,76 @@ void main() {
     await pumpApp(tester, services);
     final transition = find.byType(FolderTransition);
     final container = ProviderScope.containerOf(tester.element(transition));
-    final fade = find.descendant(of: transition, matching: find.byType(FadeTransition)).first;
+    final slides = find.descendant(of: transition, matching: find.byType(SlideTransition));
     container.read(folderSelectionProvider.notifier).select(folder.id);
     await tester.pump();
-    expect(tester.widget<FadeTransition>(fade).opacity.value, lessThan(1));
+    expect(slides, findsNWidgets(2));
+    await tester.pump(const Duration(milliseconds: 100));
+    final incoming = tester.widget<SlideTransition>(slides.last).position.value.dx;
+    final outgoing = tester.widget<SlideTransition>(slides.first).position.value.dx;
+    expect(incoming.abs(), inExclusiveRange(0, 1));
+    expect(outgoing * incoming, isNegative);
+    await tester.pumpAndSettle();
     expect(find.text('Вне папки'), findsNothing);
     await tester.tap(find.text('В папке'));
     await tester.pumpAndSettle();
     expect(find.byType(QuillEditor), findsOneWidget);
-    expect(tester.widget<FadeTransition>(fade).opacity.value, 1);
+    expect(tester.widget<SlideTransition>(slides).position.value, Offset.zero);
     container.read(performanceModeProvider.notifier).set(PerformanceMode.economy);
     await tester.pumpAndSettle();
     container.read(folderSelectionProvider.notifier).select(null);
     await tester.pump();
-    expect(tester.widget<FadeTransition>(fade).opacity.value, 1);
+    expect(tester.widget<SlideTransition>(slides).position.value, Offset.zero);
     container.read(performanceModeProvider.notifier).set(PerformanceMode.smooth);
     tester.platformDispatcher.accessibilityFeaturesTestValue = const FakeAccessibilityFeatures(disableAnimations: true);
     addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
     await tester.pumpAndSettle();
     container.read(folderSelectionProvider.notifier).select(folder.id);
     await tester.pump();
-    expect(tester.widget<FadeTransition>(fade).opacity.value, 1);
+    expect(tester.widget<SlideTransition>(slides).position.value, Offset.zero);
+  }, variant: const TargetPlatformVariant({TargetPlatform.windows}));
+
+  testWidgets('Windows note menu moves, creates folders, archives and trashes', (tester) async {
+    final services = (await tester.runAsync(makeServices))!;
+    final store = services.store;
+    final folder = store.createFolder('Существующая папка');
+    final note = store.createNote(title: 'Целевая заметка');
+    final other = store.createNote(title: 'Другая заметка');
+    await pumpApp(tester, services);
+
+    Future<void> openMenu(String title) async {
+      await tester.tap(find.text(title), buttons: kSecondaryMouseButton, kind: PointerDeviceKind.mouse);
+      await tester.pumpAndSettle();
+    }
+
+    await openMenu(note.title);
+    await tester.tap(find.text('Переместить в папку…'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(folder.title));
+    await tester.pumpAndSettle();
+    expect(store.getNote(note.id)?.folderId, folder.id);
+
+    await openMenu(note.title);
+    await tester.tap(find.text('Переместить в папку…'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Создать папку'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'Новая рабочая папка');
+    await tester.tap(find.text('Сохранить'));
+    await tester.pumpAndSettle();
+    expect(store.getNote(note.id)?.folderId, store.listFolders().singleWhere((f) => f.title == 'Новая рабочая папка').id);
+
+    await openMenu(note.title);
+    await tester.tap(find.text('Отправить в архив'));
+    await tester.pumpAndSettle();
+    expect(store.getNote(note.id)?.archived, isTrue);
+
+    await openMenu(other.title);
+    await tester.tap(find.text('Удалить заметку в корзину'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('В корзину'));
+    await tester.pumpAndSettle();
+    expect(store.getNote(other.id)?.trashedAt, isNotNull);
   }, variant: const TargetPlatformVariant({TargetPlatform.windows}));
 
   testWidgets('right-click on a formatted Windows link offers to open the exact URL', (tester) async {

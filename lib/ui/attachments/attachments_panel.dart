@@ -249,7 +249,9 @@ class _AttachmentsPanelState extends ConsumerState<AttachmentsPanel> {
     if (ref.read(servicesProvider).vault != null) {
       final allowed = await showDialog<bool>(context: context, builder: (c) => AlertDialog(
         title: const Text('Копировать без шифрования?'),
-        content: const Text('Другие приложения получат доступ к файлу через буфер обмена. Открытая временная копия останется до очистки кэша.'),
+        content: Text(Platform.isWindows && a.isImage
+            ? 'Другие приложения получат доступ к файлу. Изображение может остаться в истории Win+V, даже после закрытия NoteVibe.'
+            : 'Другие приложения получат доступ к файлу через буфер обмена. Открытая временная копия останется до очистки кэша.'),
         actions: [TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Отмена')),
           FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Копировать'))],
       ));
@@ -257,10 +259,14 @@ class _AttachmentsPanelState extends ConsumerState<AttachmentsPanel> {
     }
     final messenger = ScaffoldMessenger.of(context);
     try {
-      await svc.copyToClipboard(a);
-      messenger.showSnackBar(const SnackBar(content: Text('Файл скопирован в буфер обмена')));
+      final hasImage = await svc.copyToClipboard(a);
+      if (!messenger.mounted) return;
+      messenger.showSnackBar(SnackBar(content: Text(!Platform.isWindows
+          ? 'Файл скопирован в буфер обмена'
+          : hasImage ? 'Изображение скопировано. Исходный файл можно вставить в Проводник.'
+              : 'Файл скопирован. Вставьте его в Проводник через Ctrl+V.')));
     } catch (e) {
-      messenger.showSnackBar(SnackBar(content: Text('Не удалось скопировать файл: $e')));
+      if (messenger.mounted) messenger.showSnackBar(SnackBar(content: Text('Не удалось скопировать файл: $e')));
     }
   }
 

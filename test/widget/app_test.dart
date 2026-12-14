@@ -504,6 +504,9 @@ void main() {
      final boxes = markers('unchecked');
      expect(boxes, findsNWidgets(3));
      expect(tester.getSize(boxes.first), tester.getSize(markers('bullet')));
+     Finder glyph(Finder marker) => find.descendant(of: marker, matching: find.byType(DecoratedBox));
+     expect(tester.getCenter(glyph(boxes.first)).dx,
+       closeTo(tester.getCenter(glyph(markers('bullet'))).dx, 0.01));
     await tester.tap(boxes.first);
     await tester.pump();
      expect(markers('checked'), findsOneWidget);

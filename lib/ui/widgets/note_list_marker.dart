@@ -29,33 +29,39 @@ class NoteListMarker extends StatelessWidget {
         padding: EdgeInsets.only(top: size * 0.18),
         child: Align(
           alignment: const Alignment(-0.25, 0),
-          child: kind == 'bullet'
-              ? DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: colors.primary,
-                    shape: BoxShape.circle,
-                  ),
-                  child: SizedBox.square(dimension: size * 0.34),
-                )
-              : Container(
-                  width: size * 0.91,
-                  height: size * 0.91,
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(size * 0.23),
-                    border: Border.all(
-                      color: checked ? colors.primary : colors.outline,
-                      width: 1.4,
+          // Position a single fixed-size slot, not the different-sized glyphs.
+          child: SizedBox.square(
+            dimension: size * 0.91,
+            child: kind == 'bullet'
+                ? Center(
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: colors.primary,
+                        shape: BoxShape.circle,
+                      ),
+                      child: SizedBox.square(dimension: size * 0.42),
                     ),
-                    color: checked ? colors.primary : null,
+                  )
+                : DecoratedBox(
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(size * 0.23),
+                      border: Border.all(
+                        color: checked ? colors.primary : colors.outline,
+                        width: 1.4,
+                      ),
+                      color: checked ? colors.primary : null,
+                    ),
+                    child: checked
+                        ? Center(
+                            child: Icon(
+                              Icons.check_rounded,
+                              size: size * 0.73,
+                              color: colors.onPrimary,
+                            ),
+                          )
+                        : null,
                   ),
-                  child: checked
-                      ? Icon(
-                          Icons.check_rounded,
-                          size: size * 0.73,
-                          color: colors.onPrimary,
-                        )
-                      : null,
-                ),
+          ),
         ),
       ),
     );

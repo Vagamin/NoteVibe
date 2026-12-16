@@ -32,7 +32,7 @@ void main() {
     late AppServices services;
     await tester.runAsync(() async => services = await makeServices());
     final noteWith = services.store.createNote(title: 'С файлом');
-    services.store.addAttachment(
+    final attachment = services.store.addAttachment(
       noteId: noteWith.id,
       name: 'doc.pdf',
       mime: 'application/pdf',
@@ -56,5 +56,20 @@ void main() {
     await tester.pumpAndSettle();
     final scaledSize = tester.widget<Text>(find.text('1')).style!.fontSize!;
     expect(scaledSize, greaterThan(initialSize));
+
+    final second = services.store.addAttachment(
+      noteId: noteWith.id,
+      name: 'other.pdf',
+      mime: 'application/pdf',
+      size: 2048,
+      sha256: 'b' * 64,
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('2'), findsOneWidget);
+
+    services.store.removeAttachment(attachment.id);
+    services.store.removeAttachment(second.id);
+    await tester.pumpAndSettle();
+    expect(find.byIcon(Icons.attach_file), findsNothing);
   });
 }

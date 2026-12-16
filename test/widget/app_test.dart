@@ -5,6 +5,7 @@ import 'dart:ui' show PointerDeviceKind;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/gestures.dart' show PointerScrollEvent;
+import 'package:flutter/rendering.dart' show RendererBinding;
 import 'package:flutter/services.dart';
 import 'package:flutter_quill/flutter_quill.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -507,6 +508,19 @@ void main() {
      Finder glyph(Finder marker) => find.descendant(of: marker, matching: find.byType(DecoratedBox));
      expect(tester.getCenter(glyph(boxes.first)).dx,
        closeTo(tester.getCenter(glyph(markers('bullet'))).dx, 0.01));
+    const mouseDevice = 42;
+    final mouse = TestGesture(dispatcher: tester.sendEventToBinding,
+      kind: PointerDeviceKind.mouse, device: mouseDevice);
+    await mouse.addPointer(location: tester.getCenter(glyph(boxes.first)));
+    await tester.pump();
+    final tracker = RendererBinding.instance.mouseTracker;
+    expect(tracker.debugDeviceActiveCursor(mouseDevice), SystemMouseCursors.click);
+    final editor = tester.state<QuillRawEditorState>(find.byType(QuillRawEditor));
+    final caret = editor.renderEditor.getLocalRectForCaret(const TextPosition(offset: 3));
+    await mouse.moveTo(editor.renderEditor.localToGlobal(caret.center));
+    await tester.pump();
+    expect(tracker.debugDeviceActiveCursor(mouseDevice), SystemMouseCursors.text);
+    await mouse.removePointer();
     await tester.tap(boxes.first);
     await tester.pump();
      expect(markers('checked'), findsOneWidget);

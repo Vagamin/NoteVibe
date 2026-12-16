@@ -151,7 +151,6 @@ class NotesList extends ConsumerWidget {
     final fontScale = ref.watch(noteFontSizeProvider).scale;
     final picked = ref.watch(selectionProvider);
     final manual = ref.watch(manualOrderProvider) && !archived && !trashed && query.isEmpty && (picked == null || Platform.isAndroid);
-    final attachmentCounts = ref.watch(storeProvider).attachmentCounts();
     if (notes.isEmpty) {
       return Center(
         child: Padding(
@@ -175,11 +174,12 @@ class NotesList extends ConsumerWidget {
         ),
       );
     }
+    final attachmentCounts = ref.watch(attachmentCountsProvider);
+    final economy = ref.watch(performanceModeProvider) == PerformanceMode.economy;
     Widget itemBuilder(BuildContext context, int i) {
       final n = notes[i];
       final inSelection = picked?.contains(n.id) ?? false;
       final selecting = picked != null;
-      final economy = ref.watch(performanceModeProvider) == PerformanceMode.economy;
       return NoteCard(
         key: ValueKey(n.id),
         note: n,
@@ -212,7 +212,6 @@ class NotesList extends ConsumerWidget {
 
     if (manual) {
       final isDesktop = Platform.isWindows;
-      final economy = ref.watch(performanceModeProvider) == PerformanceMode.economy;
       return ReorderableListView.builder(
         padding: EdgeInsets.fromLTRB(16, 10 + topInset, 16, 100),
         itemCount: notes.length,

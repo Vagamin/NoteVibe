@@ -200,6 +200,12 @@ Stream<int> _storeRevisions(Stream<void> changes) => Stream<int>.multi((events) 
 /// UI document revisions exclude device and file availability updates.
 final noteChangesProvider = StreamProvider<int>((ref) => _storeRevisions(ref.watch(storeProvider).noteChanges));
 
+/// Share attachment counts across all visible boards for this note revision.
+final attachmentCountsProvider = Provider.autoDispose<Map<String, int>>((ref) {
+  ref.watch(noteChangesProvider);
+  return ref.watch(storeProvider).attachmentCounts();
+});
+
 /// Share one folder query across the current and adjacent boards.
 final foldersProvider = Provider<List<Note>>((ref) {
   ref.watch(noteChangesProvider);

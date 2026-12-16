@@ -72,11 +72,14 @@ class NoteListMarker extends StatelessWidget {
       onTap: onTap,
       child: onTap == null
           ? mark
-          : GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              excludeFromSemantics: true,
-              onTap: onTap,
-              child: mark,
+          : MouseRegion(
+              cursor: SystemMouseCursors.click,
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                excludeFromSemantics: true,
+                onTap: onTap,
+                child: mark,
+              ),
             ),
     );
   }

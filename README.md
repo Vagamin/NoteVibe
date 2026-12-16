@@ -3,13 +3,19 @@
 Блокнот для Windows и Android. Заметки синхронизируются напрямую между вашими
 устройствами по домашней Wi-Fi сети. Облака и регистрации нет, передача шифруется.
 
+[![Скачать для Windows](https://img.shields.io/badge/%D0%A1%D0%BA%D0%B0%D1%87%D0%B0%D1%82%D1%8C%20%D0%B4%D0%BB%D1%8F%20Windows-0078D4?style=for-the-badge)](https://github.com/Vagamin/NoteVibe/releases/latest/download/NoteVibe.exe)
+[![Скачать для Android](https://img.shields.io/badge/%D0%A1%D0%BA%D0%B0%D1%87%D0%B0%D1%82%D1%8C%20%D0%B4%D0%BB%D1%8F%20Android-267A43?style=for-the-badge)](https://github.com/Vagamin/NoteVibe/releases/latest/download/NoteVibe-Android-arm64-v8a.apk)
+
+**Windows:** скачайте и запустите EXE, установка не нужна.
+
+**Android:** скачайте и откройте APK. Он подходит большинству современных телефонов.
+
+[Другие варианты загрузки](#установка) · [Что нового](https://github.com/Vagamin/NoteVibe/releases/latest)
+
 <p align="center">
   <img src="docs/screenshots/pc-main.png" alt="NoteVibe на ПК" height="320">
   <img src="docs/screenshots/1.jpg" alt="NoteVibe на Android" height="320">
 </p>
-
-[Последний релиз](https://github.com/Vagamin/NoteVibe/releases/latest) ·
-[Все версии](https://github.com/Vagamin/NoteVibe/releases)
 
 ## Что умеет
 
@@ -24,16 +30,15 @@
 
 ## Установка
 
-Скачайте файл из [последнего релиза](https://github.com/Vagamin/NoteVibe/releases/latest):
+Для первой установки воспользуйтесь кнопками вверху страницы. Если нужен другой вариант:
 
 | Устройство | Файл |
 |---|---|
-| Windows | `NoteVibe-<версия>-portable.exe`, установка не нужна |
-| Android (современный телефон) | `NoteVibe-<версия>-arm64.apk` |
-| Android (старый 32-битный) | `NoteVibe-<версия>-armeabi-v7a.apk` |
-| Android-эмулятор на ПК | `NoteVibe-<версия>-x86_64.apk` |
+| Windows (для ручной распаковки) | [Скачать ZIP](https://github.com/Vagamin/NoteVibe/releases/latest/download/NoteVibe-Windows-Portable.zip) |
+| Android (старый 32-битный телефон) | [Скачать APK для ARM 32-bit](https://github.com/Vagamin/NoteVibe/releases/latest/download/NoteVibe-Android-armeabi-v7a.apk) |
+| Android (эмулятор x86_64) | [Скачать APK для x86_64](https://github.com/Vagamin/NoteVibe/releases/latest/download/NoteVibe-Android-x86_64.apk) |
 
-Если не уверены, какой APK выбрать, возьмите `arm64`.
+[Все версии](https://github.com/Vagamin/NoteVibe/releases)
 
 Устанавливайте обновление поверх прежней версии: Android-пакет, подпись
 и папка `NoteVibe-Data` сохранены для совместимости.

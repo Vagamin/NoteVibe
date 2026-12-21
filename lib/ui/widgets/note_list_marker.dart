@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 /// A shared gutter keeps bullets and checklist text aligned in both views.
@@ -20,13 +21,16 @@ class NoteListMarker extends StatelessWidget {
     final colors = Theme.of(context).colorScheme;
     final size = MediaQuery.textScalerOf(context).scale(fontSize);
     final checked = kind == 'checked';
+    final topOffset = defaultTargetPlatform == TargetPlatform.android
+        ? 0.08
+        : 0.18;
     final mark = SizedBox(
       width: size * 1.65,
       // Use the height of one line, even when the item wraps. A small
       // optical offset accounts for the font's extra space below the baseline.
       height: size * lineHeight,
       child: Padding(
-        padding: EdgeInsets.only(top: size * 0.18),
+        padding: EdgeInsets.only(top: size * topOffset),
         child: Align(
           alignment: const Alignment(-0.25, 0),
           // Position a single fixed-size slot, not the different-sized glyphs.

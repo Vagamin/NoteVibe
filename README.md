@@ -12,11 +12,6 @@
 
 [Другие варианты загрузки](#установка) · [Последний релиз](https://github.com/Vagamin/NoteVibe/releases/latest)
 
-## Что нового в 1.7.17
-
-- **Windows:** при наведении на чекбокс в редакторе курсор меняется на «руку».
-- **Карточки заметок:** при перерисовке больше не нужно заново запрашивать число вложений из базы. Счётчик по-прежнему обновляется при добавлении и удалении файлов.
-
 <p align="center">
   <img src="docs/screenshots/pc-main.png" alt="NoteVibe на ПК" height="320">
   <img src="docs/screenshots/1.jpg" alt="NoteVibe на Android" height="320">

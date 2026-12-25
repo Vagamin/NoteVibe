@@ -58,6 +58,8 @@ static class Launcher
                 "{\"dataDir\":\"" + Json(dataDir) + "\",\"launcher\":\"" + Json(Assembly.GetExecutingAssembly().Location) + "\"}");
             var psi = new ProcessStartInfo(exe);
             psi.Arguments = "--data-dir \"" + dataDir.TrimEnd('\\') + "\"";
+            if (Array.IndexOf(args, "--start-in-tray") >= 0)
+                psi.Arguments += " --start-in-tray";
             psi.WorkingDirectory = appDir;
             psi.UseShellExecute = false;
             Process.Start(psi);

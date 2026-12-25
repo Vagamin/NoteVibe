@@ -14,7 +14,7 @@
 class FlutterWindow : public Win32Window {
  public:
   // Creates a new FlutterWindow hosting a Flutter view running |project|.
-  explicit FlutterWindow(const flutter::DartProject& project);
+  explicit FlutterWindow(const flutter::DartProject& project, bool start_in_tray);
   virtual ~FlutterWindow();
 
  protected:
@@ -34,6 +34,12 @@ class FlutterWindow : public Win32Window {
   bool close_pending_ = false;
   bool close_allowed_ = false;
   bool close_guard_enabled_ = false;
+  bool start_in_tray_;
+  bool tray_visible_ = false;
+  UINT taskbar_created_ = 0;
+  bool AddTrayIcon();
+  void RemoveTrayIcon();
+  void OpenFromTray();
 };
 
 #endif  // RUNNER_FLUTTER_WINDOW_H_

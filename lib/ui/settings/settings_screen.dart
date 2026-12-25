@@ -17,6 +17,7 @@ import '../widgets/preferences_style.dart';
 import 'backup_card.dart';
 import '../cache_service.dart';
 import 'vault_password_card.dart';
+import 'windows_autostart_card.dart';
 
 class SettingsScreen extends ConsumerStatefulWidget {
   final bool focusUpdates;
@@ -297,6 +298,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               setState(() {});
             },
           ),
+          if (Platform.isWindows) const WindowsAutoStartCard(),
           if (Platform.isWindows)
             _SettingsTile(
               leading: const Icon(Icons.mic_none),

@@ -21,16 +21,16 @@ class NoteListMarker extends StatelessWidget {
     final colors = Theme.of(context).colorScheme;
     final size = MediaQuery.textScalerOf(context).scale(fontSize);
     final checked = kind == 'checked';
-    final topOffset = defaultTargetPlatform == TargetPlatform.android
-        ? 0.08
-        : 0.18;
+    final android = defaultTargetPlatform == TargetPlatform.android;
     final mark = SizedBox(
       width: size * 1.65,
       // Use the height of one line, even when the item wraps. A small
       // optical offset accounts for the font's extra space below the baseline.
       height: size * lineHeight,
       child: Padding(
-        padding: EdgeInsets.only(top: size * topOffset),
+        padding: android
+            ? EdgeInsets.only(bottom: size * 0.16)
+            : EdgeInsets.only(top: size * 0.18),
         child: Align(
           alignment: const Alignment(-0.25, 0),
           // Position a single fixed-size slot, not the different-sized glyphs.

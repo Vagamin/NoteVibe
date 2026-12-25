@@ -2,13 +2,66 @@
 
 #include <optional>
 #include <flutter/standard_method_codec.h>
+#include <shellapi.h>
+
+#include "resource.h"
 
 #include "flutter/generated_plugin_registrant.h"
 
-FlutterWindow::FlutterWindow(const flutter::DartProject& project)
-    : project_(project) {}
+namespace {
+constexpr UINT kTrayMessage = WM_APP + 1;
+constexpr wchar_t kRunKey[] = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
+constexpr wchar_t kRunValue[] = L"NoteVibe";
+
+LSTATUS SetAutoStart(const std::optional<std::wstring>& command) {
+  HKEY key;
+  const auto opened = RegOpenKeyExW(HKEY_CURRENT_USER, kRunKey, 0,
+                                    KEY_SET_VALUE, &key);
+  if (opened != ERROR_SUCCESS) return opened;
+  const auto status = command
+      ? RegSetValueExW(key, kRunValue, 0, REG_SZ,
+                       reinterpret_cast<const BYTE*>(command->c_str()),
+                       static_cast<DWORD>((command->size() + 1) * sizeof(wchar_t)))
+      : RegDeleteValueW(key, kRunValue);
+  RegCloseKey(key);
+  return !command && status == ERROR_FILE_NOT_FOUND ? ERROR_SUCCESS : status;
+}
+}  // namespace
+
+FlutterWindow::FlutterWindow(const flutter::DartProject& project, bool start_in_tray)
+    : project_(project), start_in_tray_(start_in_tray) {}
 
 FlutterWindow::~FlutterWindow() {}
+
+bool FlutterWindow::AddTrayIcon() {
+  NOTIFYICONDATAW icon{};
+  icon.cbSize = sizeof(icon);
+  icon.hWnd = GetHandle();
+  icon.uID = 1;
+  icon.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP;
+  icon.uCallbackMessage = kTrayMessage;
+  icon.hIcon = LoadIconW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(IDI_APP_ICON));
+  wcscpy_s(icon.szTip, L"NoteVibe");
+  tray_visible_ = Shell_NotifyIconW(NIM_ADD, &icon) != FALSE;
+  return tray_visible_;
+}
+
+void FlutterWindow::RemoveTrayIcon() {
+  if (!tray_visible_) return;
+  NOTIFYICONDATAW icon{};
+  icon.cbSize = sizeof(icon);
+  icon.hWnd = GetHandle();
+  icon.uID = 1;
+  Shell_NotifyIconW(NIM_DELETE, &icon);
+  tray_visible_ = false;
+}
+
+void FlutterWindow::OpenFromTray() {
+  start_in_tray_ = false;
+  Show();
+  SetForegroundWindow(GetHandle());
+  RemoveTrayIcon();
+}
 
 bool FlutterWindow::OnCreate() {
   if (!Win32Window::OnCreate()) {
@@ -26,6 +79,7 @@ bool FlutterWindow::OnCreate() {
     return false;
   }
   RegisterPlugins(flutter_controller_->engine());
+  taskbar_created_ = RegisterWindowMessageW(L"TaskbarCreated");
   close_channel_ = std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
       flutter_controller_->engine()->messenger(), "notehub/lifecycle",
       &flutter::StandardMethodCodec::GetInstance());
@@ -41,14 +95,52 @@ bool FlutterWindow::OnCreate() {
     } else if (call.method_name() == "closeCancelled") {
       close_pending_ = false;
       result->Success();
+    } else if (call.method_name() == "getAutoStart") {
+      const auto status = RegGetValueW(HKEY_CURRENT_USER, kRunKey, kRunValue,
+                                       RRF_RT_REG_SZ, nullptr, nullptr, nullptr);
+      if (status == ERROR_SUCCESS || status == ERROR_FILE_NOT_FOUND) {
+        result->Success(flutter::EncodableValue(status == ERROR_SUCCESS));
+      } else {
+        result->Error("autostart_read", std::to_string(status));
+      }
+    } else if (call.method_name() == "setAutoStart") {
+      if (!call.arguments()) {
+        result->Error("invalid_arguments");
+        return;
+      }
+      const auto* command = std::get_if<std::string>(call.arguments());
+      std::optional<std::wstring> wide;
+      if (command) {
+        const int count = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS,
+                                              command->c_str(), -1, nullptr, 0);
+        // Windows limits a Run value command line to 260 characters.
+        if (count <= 1 || count > 261) {
+          result->Error("invalid_autostart_command");
+          return;
+        }
+        wide.emplace(count, L'\0');
+        MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, command->c_str(),
+                            -1, wide->data(), count);
+        wide->pop_back();
+      } else if (!std::holds_alternative<bool>(*call.arguments()) ||
+                 std::get<bool>(*call.arguments())) {
+        result->Error("invalid_arguments");
+        return;
+      }
+      const auto status = SetAutoStart(wide);
+      if (status == ERROR_SUCCESS) {
+        result->Success();
+      } else {
+        result->Error("autostart_write", std::to_string(status));
+      }
     } else {
       result->NotImplemented();
     }
   });
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
 
-  flutter_controller_->engine()->SetNextFrameCallback([&]() {
-    this->Show();
+  flutter_controller_->engine()->SetNextFrameCallback([this]() {
+    if (!start_in_tray_ || !AddTrayIcon()) Show();
   });
 
   // Flutter can complete the first frame before the "show window" callback is
@@ -60,6 +152,7 @@ bool FlutterWindow::OnCreate() {
 }
 
 void FlutterWindow::OnDestroy() {
+  RemoveTrayIcon();
   close_channel_ = nullptr;
   if (flutter_controller_) {
     flutter_controller_ = nullptr;
@@ -71,7 +164,31 @@ void FlutterWindow::OnDestroy() {
 LRESULT
 FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
                               WPARAM const wparam,
-                               LPARAM const lparam) noexcept {
+                              LPARAM const lparam) noexcept {
+  if (taskbar_created_ != 0 && message == taskbar_created_ && tray_visible_) {
+    if (!AddTrayIcon()) OpenFromTray();
+    return 0;
+  }
+  if (message == kTrayMessage) {
+    if (lparam == WM_LBUTTONUP) {
+      OpenFromTray();
+    } else if (lparam == WM_RBUTTONUP) {
+      POINT cursor{};
+      GetCursorPos(&cursor);
+      HMENU menu = CreatePopupMenu();
+      if (!menu) return 0;
+      AppendMenuW(menu, MF_STRING, 1, L"\u041e\u0442\u043a\u0440\u044b\u0442\u044c NoteVibe");
+      AppendMenuW(menu, MF_STRING, 2, L"\u0412\u044b\u0439\u0442\u0438");
+      SetForegroundWindow(hwnd);
+      const auto choice = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON,
+                                         cursor.x, cursor.y, 0, hwnd, nullptr);
+      DestroyMenu(menu);
+      PostMessageW(hwnd, WM_NULL, 0, 0);
+      if (choice == 1) OpenFromTray();
+      if (choice == 2) PostMessageW(hwnd, WM_CLOSE, 0, 0);
+    }
+    return 0;
+  }
   // Hold the native close until Dart has flushed editor buffers and encrypted
   // snapshots. Do not destroy the engine while asynchronous writes are pending.
   if (message == WM_CLOSE && close_guard_enabled_ && !close_allowed_ && close_channel_) {

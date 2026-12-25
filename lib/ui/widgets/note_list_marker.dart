@@ -29,7 +29,7 @@ class NoteListMarker extends StatelessWidget {
       height: size * lineHeight,
       child: Padding(
         padding: android
-            ? EdgeInsets.only(bottom: size * 0.16)
+            ? EdgeInsets.only(bottom: size * 0.04)
             : EdgeInsets.only(top: size * 0.18),
         child: Align(
           alignment: const Alignment(-0.25, 0),

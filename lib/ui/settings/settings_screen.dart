@@ -300,6 +300,17 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           ),
           if (Platform.isWindows) const WindowsAutoStartCard(),
           if (Platform.isWindows)
+            SettingsSwitchCard(
+              icon: Icons.close_fullscreen,
+              title: const Text('Сворачивать в трей при закрытии'),
+              subtitle: const Text('Крестик скрывает окно. Чтобы завершить работу, нажмите правой кнопкой на значок NoteVibe рядом с часами и выберите «Выйти».'),
+              value: _storeSetting('close_to_tray') == 'true',
+              onChanged: (value) {
+                ref.read(storeProvider).setSetting('close_to_tray', '$value');
+                setState(() {});
+              },
+            ),
+          if (Platform.isWindows)
             _SettingsTile(
               leading: const Icon(Icons.mic_none),
               title: const Text('Микрофон для голосовых заметок'),

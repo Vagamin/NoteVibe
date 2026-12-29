@@ -652,7 +652,7 @@ class NoteEditorState extends ConsumerState<NoteEditor> with WidgetsBindingObser
                          if (kind != 'bullet' && kind != 'checked' && kind != 'unchecked') return null;
                          return NoteListMarker(
                            kind: kind as String,
-                           fontSize: 17 * fontScale,
+                           fontSize: NoteListMarker.editorFontSize * fontScale,
                            lineHeight: 1.5,
                            onTap: config.enabled == true
                                ? () => config.onCheckboxTap(kind != 'checked')

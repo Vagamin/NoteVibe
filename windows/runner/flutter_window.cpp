@@ -92,6 +92,14 @@ bool FlutterWindow::OnCreate() {
       close_allowed_ = true;
       result->Success();
       PostMessage(GetHandle(), WM_CLOSE, 0, 0);
+    } else if (call.method_name() == "hideToTray") {
+      close_pending_ = false;
+      if (tray_visible_ || AddTrayIcon()) {
+        ShowWindow(GetHandle(), SW_HIDE);
+        result->Success();
+      } else {
+        result->Error("tray_unavailable");
+      }
     } else if (call.method_name() == "closeCancelled") {
       close_pending_ = false;
       result->Success();
@@ -185,7 +193,7 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
       DestroyMenu(menu);
       PostMessageW(hwnd, WM_NULL, 0, 0);
       if (choice == 1) OpenFromTray();
-      if (choice == 2) PostMessageW(hwnd, WM_CLOSE, 0, 0);
+      if (choice == 2) PostMessageW(hwnd, WM_CLOSE, 1, 0);
     }
     return 0;
   }
@@ -194,7 +202,7 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
   if (message == WM_CLOSE && close_guard_enabled_ && !close_allowed_ && close_channel_) {
     if (!close_pending_) {
       close_pending_ = true;
-      close_channel_->InvokeMethod("requestClose", nullptr);
+      close_channel_->InvokeMethod(wparam == 1 ? "requestExit" : "requestClose", nullptr);
     }
     return 0;
   }

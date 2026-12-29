@@ -6,8 +6,24 @@ import 'package:notevibe/data/note_store.dart';
 import 'package:notevibe/domain/note.dart';
 import 'package:notevibe/ui/notes_list/notes_list.dart';
 import 'package:notevibe/ui/providers.dart';
+import 'package:notevibe/ui/widgets/note_list_marker.dart';
 
 void main() {
+  testWidgets('Android checklist preview uses editor indentation', (tester) async {
+    final store = NoteStore.inMemory(deviceId: 'A');
+    addTearDown(store.dispose);
+    final note = store.createNote(title: 'List', content: jsonEncode([
+      {'insert': 'Task'}, {'insert': '\n', 'attributes': {'list': 'unchecked'}},
+    ]));
+    await tester.pumpWidget(MaterialApp(
+      theme: ThemeData(platform: TargetPlatform.android),
+      home: Scaffold(body: NoteCard(note: note, onTap: () {})),
+    ));
+    final marker = find.byType(NoteListMarker);
+    expect(tester.getSize(marker).width, 34);
+    expect(tester.getTopLeft(find.text('Task', findRichText: true)).dx,
+        tester.getTopRight(marker).dx);
+  });
   testWidgets('ordered preview numbering survives mixed lists and title removal', (tester) async {
     final store = NoteStore.inMemory(deviceId: 'A');
     addTearDown(store.dispose);

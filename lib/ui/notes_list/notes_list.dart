@@ -610,8 +610,10 @@ class NoteCard extends StatelessWidget {
                                   l.kind == 'bullet')
                                 NoteListMarker(
                                   kind: l.kind,
-                                  fontSize: 14 * fontScale,
-                                  lineHeight: bodyStyle?.height ?? 1.35,
+                                  fontSize: (Theme.of(context).platform == TargetPlatform.android
+                                      ? NoteListMarker.editorFontSize : 14) * fontScale,
+                                  lineHeight: Theme.of(context).platform == TargetPlatform.android
+                                      ? 1.5 : bodyStyle?.height ?? 1.35,
                                 )
                               else if (l.kind == 'ordered') ...[
                                 Padding(
@@ -625,7 +627,13 @@ class NoteCard extends StatelessWidget {
                               Expanded(
                                 child: NotePreviewText(
                                   line: l,
-                                  style: bodyStyle,
+                                  style: Theme.of(context).platform == TargetPlatform.android &&
+                                          (l.kind == 'checked' || l.kind == 'unchecked' || l.kind == 'bullet')
+                                      ? bodyStyle?.copyWith(
+                                          fontSize: NoteListMarker.editorFontSize * fontScale,
+                                          height: 1.5,
+                                        )
+                                      : bodyStyle,
                                   unlimited: previewLines.lines < 0,
                                 ),
                               ),

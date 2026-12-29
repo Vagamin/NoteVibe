@@ -80,10 +80,16 @@ class _NoteVibeAppState extends ConsumerState<NoteVibeApp> {
     super.initState();
     if (Platform.isWindows) {
       _closeChannel.setMethodCallHandler((call) async {
-        if (call.method != 'requestClose') return;
+        if (call.method != 'requestClose' && call.method != 'requestExit') return;
         try {
           if (ref.read(servicesProvider).transitioning) throw StateError('Перенос выполняется');
-          await ref.read(servicesProvider).close();
+          final services = ref.read(servicesProvider);
+          if (call.method == 'requestClose' && services.store.getSetting('close_to_tray') == 'true') {
+            await services.flush();
+            await _closeChannel.invokeMethod<void>('hideToTray');
+            return;
+          }
+          await services.close();
           await _closeChannel.invokeMethod<void>('closeReady');
         } catch (_) {
           await _closeChannel.invokeMethod<void>('closeCancelled');

@@ -7,6 +7,7 @@ class NoteListMarker extends StatelessWidget {
   final double fontSize;
   final double lineHeight;
   final double? gutterWidth;
+  final double noteFontScale;
   final VoidCallback? onTap;
 
   const NoteListMarker({
@@ -15,13 +16,18 @@ class NoteListMarker extends StatelessWidget {
     required this.fontSize,
     required this.lineHeight,
     this.gutterWidth,
+    required this.noteFontScale,
     this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    final size = MediaQuery.textScalerOf(context).scale(fontSize);
+    final textScaler = MediaQuery.textScalerOf(context);
+    final size = textScaler.scale(fontSize);
+    // Anchor to the text edge, not the center of the gutter: the preview
+    // and editor have different font sizes and may reserve different widths.
+    final textGap = textScaler.scale(5 * noteFontScale);
     final checked = kind == 'checked';
     final android = Theme.of(context).platform == TargetPlatform.android;
     final mark = SizedBox(
@@ -31,11 +37,13 @@ class NoteListMarker extends StatelessWidget {
       // optical offset accounts for the font's extra space below the baseline.
       height: size * lineHeight,
       child: Padding(
-        padding: android
-            ? EdgeInsets.only(bottom: size * 0.04)
-            : EdgeInsets.only(top: size * 0.18),
+        padding: EdgeInsetsDirectional.only(
+          end: textGap,
+          bottom: android ? size * 0.04 : 0,
+          top: android ? 0 : size * 0.18,
+        ),
         child: Align(
-          alignment: const Alignment(-0.25, 0),
+          alignment: AlignmentDirectional.centerEnd,
           // Position a single fixed-size slot, not the different-sized glyphs.
           child: SizedBox.square(
             dimension: size * 0.91,

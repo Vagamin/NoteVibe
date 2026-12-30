@@ -618,6 +618,7 @@ class NoteCard extends StatelessWidget {
                                   fontSize: previewFontSize,
                                   lineHeight: previewLineHeight,
                                   gutterWidth: markerGutter,
+                                  noteFontScale: fontScale,
                                 )
                               else if (l.kind == 'ordered') ...[
                                 Padding(

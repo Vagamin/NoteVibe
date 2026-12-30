@@ -23,6 +23,8 @@ void main() {
     expect(tester.getSize(marker).width, 34);
     expect(tester.getTopLeft(find.text('Task', findRichText: true)).dx,
         tester.getTopRight(marker).dx);
+    final checkbox = find.descendant(of: marker, matching: find.byType(DecoratedBox));
+    expect(tester.getTopRight(marker).dx - tester.getTopRight(checkbox).dx, closeTo(5, 0.01));
   });
   testWidgets('Android cards share one body size across list and plain lines', (tester) async {
     final store = NoteStore.inMemory(deviceId: 'A');

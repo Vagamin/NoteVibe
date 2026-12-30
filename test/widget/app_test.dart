@@ -871,6 +871,14 @@ void main() {
       final editor = tester.state<QuillRawEditorState>(
         find.byType(QuillRawEditor),
       );
+      final start = editor.renderEditor.getLocalRectForCaret(
+        const TextPosition(offset: 0),
+      );
+      expect(
+        editor.renderEditor.localToGlobal(start.topLeft).dx -
+            tester.getTopRight(glyph(boxes.first)).dx,
+        closeTo(5, 0.5),
+      );
       final caret = editor.renderEditor.getLocalRectForCaret(
         const TextPosition(offset: 3),
       );

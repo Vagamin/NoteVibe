@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 class NoteListMarker extends StatelessWidget {
   static const editorFontSize = 17.0;
   static double compactGutter(BuildContext context, double noteFontScale) =>
-      MediaQuery.textScalerOf(context).scale(22 * noteFontScale);
+      MediaQuery.textScalerOf(context).scale(24 * noteFontScale);
 
   static bool usesCompactGutter(Object? kind) =>
       kind == 'checked' || kind == 'unchecked' || kind == 'bullet';
@@ -31,7 +31,7 @@ class NoteListMarker extends StatelessWidget {
     final size = textScaler.scale(fontSize);
     // Anchor to the text edge, not the center of the gutter: the preview
     // and editor have different font sizes and may reserve different widths.
-    final textGap = textScaler.scale(5 * noteFontScale);
+    final textGap = textScaler.scale(7 * noteFontScale);
     final checked = kind == 'checked';
     final android = Theme.of(context).platform == TargetPlatform.android;
     final mark = SizedBox(

@@ -9,7 +9,8 @@ void main() {
     addTearDown(() => dir.delete(recursive: true));
     final first = await VaultLock.acquire(dir);
     try {
-      await expectLater(VaultLock.acquire(dir), throwsA(isA<FileSystemException>()));
+      await expectLater(VaultLock.acquire(dir), throwsA(isA<StorageAlreadyOpen>()
+          .having((error) => error.directory.path, 'storage directory', dir.path)));
     } finally {
       await first.release();
     }

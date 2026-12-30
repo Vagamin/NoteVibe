@@ -928,7 +928,7 @@ void main() {
       );
       final boxes = markers('unchecked');
       expect(boxes, findsNWidgets(3));
-      expect(tester.getSize(boxes.first).width, closeTo(22, 0.01));
+      expect(tester.getSize(boxes.first).width, closeTo(24, 0.01));
       expect(tester.getSize(boxes.first), tester.getSize(markers('bullet')));
       Finder glyph(Finder marker) =>
           find.descendant(of: marker, matching: find.byType(DecoratedBox));
@@ -958,7 +958,7 @@ void main() {
       expect(
         editor.renderEditor.localToGlobal(start.topLeft).dx -
             tester.getTopRight(glyph(boxes.first)).dx,
-        closeTo(5, 0.5),
+        closeTo(7, 0.5),
       );
       final caret = editor.renderEditor.getLocalRectForCaret(
         const TextPosition(offset: 3),

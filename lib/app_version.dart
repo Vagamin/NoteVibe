@@ -1,5 +1,5 @@
 /// Generated from pubspec.yaml by tools/generate_app_version.dart.
-const appVersion = '1.7.26';
+const appVersion = '1.7.27';
 
 /// Full release tag for update comparisons, including the installed build.
-const appReleaseVersion = '$appVersion+2124';
+const appReleaseVersion = '$appVersion+2125';

@@ -1,6 +1,10 @@
 import 'package:flutter/material.dart';
 import 'dart:ui' show AppExitResponse;
 import 'dart:io';
+import 'dart:convert';
+import 'package:crypto/crypto.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_quill/flutter_quill.dart';
@@ -13,14 +17,36 @@ import 'ui/theme/app_theme.dart';
 import 'ui/cache_service.dart';
 import 'dart:async';
 import 'data/vault/vault_mode.dart';
+import 'data/vault/vault_lock.dart';
 import 'ui/settings/vault_unlock.dart';
 import 'ui/widgets/vault_save_status.dart';
+
+const _windowChannel = MethodChannel('notehub/lifecycle');
+
+Future<bool> _storageWindow(String method, Directory? directory) async {
+  if (!Platform.isWindows || directory == null) return false;
+  try {
+    final String path;
+    try {
+      path = await directory.resolveSymbolicLinks();
+    } on FileSystemException {
+      return false;
+    }
+    final key = sha256.convert(utf8.encode(p.normalize(path).toLowerCase()));
+    return await _windowChannel.invokeMethod<bool>(method, key.toString()) ?? false;
+  } on PlatformException {
+    return false;
+  } on MissingPluginException {
+    return false;
+  }
+}
 
 Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
   await initializeDateFormatting('ru');
   try {
     final services = await AppServices.init(args);
+    await _storageWindow('registerStorageWindow', services.dataDirectory);
     runApp(ProviderScope(
       overrides: [servicesProvider.overrideWithValue(services)],
       child: const NoteVibeApp(),
@@ -35,10 +61,28 @@ Future<void> main(List<String> args) async {
       } catch (_) { /* Cache maintenance must never block startup. */ }
     }());
   } on VaultLocked {
+    if (Platform.isWindows) {
+      final directory = AppServices.portableDataDir(args) ?? await getApplicationSupportDirectory();
+      final method = args.contains('--start-in-tray')
+          ? 'findStorageWindow' : 'activateStorageWindow';
+      if (await _storageWindow(method, directory)) exit(0);
+      await _storageWindow('registerStorageWindow', directory);
+    }
     runApp(MaterialApp(title: 'NoteVibe', theme: AppTheme.light(), darkTheme: AppTheme.dark(),
-      home: VaultUnlock(args: args, onUnlocked: (services) {
+      home: VaultUnlock(args: args, onUnlocked: (services) async {
+        await _storageWindow('registerStorageWindow', services.dataDirectory);
         runApp(ProviderScope(overrides: [servicesProvider.overrideWithValue(services)], child: const NoteVibeApp()));
       })));
+  } on StorageAlreadyOpen catch (error) {
+    if (Platform.isWindows) {
+      if (args.contains('--start-in-tray') ||
+          await _storageWindow('activateStorageWindow', error.directory)) {
+        exit(0);
+      }
+      runApp(const _StorageInUse());
+    } else {
+      runApp(_StartupError(error: error.message));
+    }
   } catch (e, st) {
     runApp(_StartupError(error: '$e\n\n$st'));
   }
@@ -46,6 +90,7 @@ Future<void> main(List<String> args) async {
 
 Future<void> restartApplication(List<String> args, String? password) async {
   final services = await AppServices.init(args, password);
+  await _storageWindow('registerStorageWindow', services.dataDirectory);
   runApp(ProviderScope(key: UniqueKey(), overrides: [servicesProvider.overrideWithValue(services)],
     child: const NoteVibeApp()));
 }
@@ -148,6 +193,30 @@ class _NoteVibeAppState extends ConsumerState<NoteVibeApp> {
       ),
     );
   }
+}
+
+class _StorageInUse extends StatelessWidget {
+  const _StorageInUse();
+
+  @override
+  Widget build(BuildContext context) => MaterialApp(
+    title: 'NoteVibe',
+    debugShowCheckedModeBanner: false,
+    theme: AppTheme.light(),
+    darkTheme: AppTheme.dark(),
+    home: Scaffold(
+      body: Center(
+        child: AlertDialog(
+          icon: const Icon(Icons.info_outline),
+          title: const Text('NoteVibe уже запущен'),
+          content: const Text(
+            'Откройте NoteVibe с панели задач или из области уведомлений рядом с часами.',
+          ),
+          actions: [FilledButton(onPressed: () => exit(0), child: const Text('Закрыть'))],
+        ),
+      ),
+    ),
+  );
 }
 
 class _StartupError extends StatelessWidget {

@@ -1,5 +1,12 @@
 import 'dart:io';
 
+class StorageAlreadyOpen extends FileSystemException {
+  final Directory directory;
+
+  StorageAlreadyOpen(this.directory, OSError? cause)
+    : super('Хранилище уже открыто другим экземпляром приложения', '', cause);
+}
+
 /// Held for the entire unlocked vault lifetime, not just while saving a file.
 /// The OS releases the lock on process termination. Never delete the lock file:
 /// doing so could allow two processes to lock different underlying files.
@@ -18,9 +25,11 @@ class VaultLock {
     try {
       await handle.lock(FileLock.exclusive, 0, 1);
       return VaultLock._(handle);
-    } catch (_) {
+    } on FileSystemException catch (error) {
       await handle.close();
-      throw const FileSystemException('Хранилище уже открыто другим экземпляром приложения');
+      final code = error.osError?.errorCode;
+      if (Platform.isWindows ? code != 33 : code != 11 && code != 13) rethrow;
+      throw StorageAlreadyOpen(directory, error.osError);
     }
   }
 

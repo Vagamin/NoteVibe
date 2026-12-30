@@ -87,6 +87,9 @@ class AppServices {
     final portable = portableDataDir(args);
     final dir = portable ?? await getApplicationSupportDirectory();
     await dir.create(recursive: true);
+    VaultLock? appLock;
+    if (Platform.isWindows || Platform.isAndroid) appLock = await VaultLock.acquire(dir);
+    try {
     KeyStore keyStore = Platform.isWindows && (portable != null || await File(p.join(dir.path, 'keys.dpapi.json')).exists())
         ? DpapiFileKeyStore(File(p.join(dir.path, 'keys.dpapi.json')))
         : SecureKeyStore();
@@ -100,9 +103,6 @@ class AppServices {
       deviceId = const Uuid().v4();
       await idFile.writeAsString(deviceId, flush: true);
     }
-    VaultLock? appLock;
-    if (Platform.isWindows || Platform.isAndroid) appLock = await VaultLock.acquire(dir);
-    try {
     if ((Platform.isWindows || Platform.isAndroid) && await VaultTransition.pending(dir) != null) {
       if (Platform.isAndroid) {
         await const MethodChannel('notevibe/update').invokeMethod<void>('vaultSecureScreen', {'enabled': true});

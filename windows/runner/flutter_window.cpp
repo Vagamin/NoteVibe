@@ -10,8 +10,33 @@
 
 namespace {
 constexpr UINT kTrayMessage = WM_APP + 1;
+constexpr UINT kActivateStorageWindow = WM_APP + 2;
 constexpr wchar_t kRunKey[] = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
 constexpr wchar_t kRunValue[] = L"NoteVibe";
+
+std::optional<std::wstring> StorageWindowProperty(
+    const flutter::EncodableValue* arguments) {
+  const auto* key = arguments ? std::get_if<std::string>(arguments) : nullptr;
+  if (!key || key->size() != 64 ||
+      key->find_first_not_of("0123456789abcdef") != std::string::npos) {
+    return std::nullopt;
+  }
+  return L"NoteVibe.Storage." + std::wstring(key->begin(), key->end());
+}
+
+HWND FindStorageWindow(const std::wstring& property) {
+  struct Search {
+    const wchar_t* property;
+    HWND found;
+  } search{property.c_str(), nullptr};
+  EnumWindows([](HWND hwnd, LPARAM param) -> BOOL {
+    auto& search = *reinterpret_cast<Search*>(param);
+    if (!GetPropW(hwnd, search.property)) return TRUE;
+    search.found = hwnd;
+    return FALSE;
+  }, reinterpret_cast<LPARAM>(&search));
+  return search.found;
+}
 
 LSTATUS SetAutoStart(const std::optional<std::wstring>& command) {
   HKEY key;
@@ -58,8 +83,13 @@ void FlutterWindow::RemoveTrayIcon() {
 
 void FlutterWindow::OpenFromTray() {
   start_in_tray_ = false;
-  Show();
-  SetForegroundWindow(GetHandle());
+  const auto hwnd = GetHandle();
+  if (IsIconic(hwnd)) {
+    ShowWindow(hwnd, SW_RESTORE);
+  } else if (!IsWindowVisible(hwnd)) {
+    Show();
+  }
+  if (!SetForegroundWindow(hwnd)) FlashWindow(hwnd, TRUE);
   RemoveTrayIcon();
 }
 
@@ -84,7 +114,30 @@ bool FlutterWindow::OnCreate() {
       flutter_controller_->engine()->messenger(), "notehub/lifecycle",
       &flutter::StandardMethodCodec::GetInstance());
   close_channel_->SetMethodCallHandler([this](const auto& call, auto result) {
-    if (call.method_name() == "enableCloseGuard") {
+    if (call.method_name() == "registerStorageWindow" ||
+        call.method_name() == "findStorageWindow" ||
+        call.method_name() == "activateStorageWindow") {
+      const auto property = StorageWindowProperty(call.arguments());
+      bool success = false;
+      if (property) {
+        if (call.method_name() == "registerStorageWindow") {
+          if (!storage_property_.empty()) {
+            RemovePropW(GetHandle(), storage_property_.c_str());
+          }
+          storage_property_ = *property;
+          success = SetPropW(GetHandle(), property->c_str(), GetHandle()) != FALSE;
+        } else if (const auto hwnd = FindStorageWindow(*property); hwnd && hwnd != GetHandle()) {
+          success = true;
+          if (call.method_name() == "activateStorageWindow") {
+            DWORD pid = 0;
+            GetWindowThreadProcessId(hwnd, &pid);
+            if (pid) AllowSetForegroundWindow(pid);
+            success = PostMessageW(hwnd, kActivateStorageWindow, 0, 0) != FALSE;
+          }
+        }
+      }
+      result->Success(flutter::EncodableValue(success));
+    } else if (call.method_name() == "enableCloseGuard") {
       close_guard_enabled_ = true;
       close_pending_ = false;
       result->Success();
@@ -160,6 +213,9 @@ bool FlutterWindow::OnCreate() {
 }
 
 void FlutterWindow::OnDestroy() {
+  if (!storage_property_.empty()) {
+    RemovePropW(GetHandle(), storage_property_.c_str());
+  }
   RemoveTrayIcon();
   close_channel_ = nullptr;
   if (flutter_controller_) {
@@ -173,6 +229,10 @@ LRESULT
 FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
                               WPARAM const wparam,
                               LPARAM const lparam) noexcept {
+  if (message == kActivateStorageWindow) {
+    if (!close_allowed_) OpenFromTray();
+    return 0;
+  }
   if (taskbar_created_ != 0 && message == taskbar_created_ && tray_visible_) {
     if (!AddTrayIcon()) OpenFromTray();
     return 0;

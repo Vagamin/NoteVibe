@@ -7,6 +7,7 @@
 #include <flutter/encodable_value.h>
 
 #include <memory>
+#include <string>
 
 #include "win32_window.h"
 
@@ -36,6 +37,7 @@ class FlutterWindow : public Win32Window {
   bool close_guard_enabled_ = false;
   bool start_in_tray_;
   bool tray_visible_ = false;
+  std::wstring storage_property_;
   UINT taskbar_created_ = 0;
   bool AddTrayIcon();
   void RemoveTrayIcon();

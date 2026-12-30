@@ -20,6 +20,7 @@ import '../widgets/reminder_button.dart';
 import 'format_glyph.dart';
 import 'code_dialog.dart';
 import 'code_blocks.dart';
+import 'checklist_double_tap.dart';
 import 'note_boundaries.dart';
 import 'web_link_menu.dart';
 import '../theme/code_style.dart';
@@ -55,6 +56,36 @@ class NoteEditorState extends ConsumerState<NoteEditor> with WidgetsBindingObser
   bool _canJump = false;
   bool _codePointerInteraction = false;
   Offset? _contextClick;
+  Offset? _checklistTapPosition;
+  final _checkboxActions = Expando<ValueChanged<bool>>();
+
+  Line? _checklistLineAt(Offset position) {
+    final render = _renderKey.currentState?.renderEditor;
+    if (render == null || !render.attached || !render.hasSize || _quill.readOnly) return null;
+    final local = render.globalToLocal(position);
+    if (!(Offset.zero & render.size).contains(local)) return null;
+    final offset = render.getPositionForOffset(position).offset;
+    final node = _quill.document.queryChild(offset).node;
+    if (node is! Line || _checkboxActions[node] == null) return null;
+    final kind = node.style.attributes[Attribute.list.key]?.value;
+    if (kind != 'checked' && kind != 'unchecked') return null;
+    final caret = render.getLocalRectForCaret(TextPosition(offset: offset));
+    final start = render.getLocalRectForCaret(TextPosition(offset: node.documentOffset));
+    if (local.dy < caret.top - 2 || local.dy > caret.bottom + 2) return null;
+    // The leading marker already handles single taps on its own.
+    final rtl = Directionality.of(context) == TextDirection.rtl;
+    if (rtl ? local.dx > start.right : local.dx < start.left) return null;
+    return node;
+  }
+
+  void _toggleChecklistLine() {
+    final position = _checklistTapPosition;
+    _checklistTapPosition = null;
+    final line = position == null ? null : _checklistLineAt(position);
+    if (line == null) return;
+    final checked = line.style.attributes[Attribute.list.key]?.value == 'checked';
+    _checkboxActions[line]?.call(!checked);
+  }
 
   Widget _windowsContextMenu(BuildContext context, QuillRawEditorState state) {
     final click = _contextClick;
@@ -601,7 +632,19 @@ class NoteEditorState extends ConsumerState<NoteEditor> with WidgetsBindingObser
                     onPointerDown: defaultTargetPlatform == TargetPlatform.windows ? (event) {
                       _contextClick = (event.buttons & kSecondaryMouseButton) != 0 ? event.position : null;
                     } : null,
-                    child: QuillEditor(
+                     child: RawGestureDetector(
+                       gestures: {
+                         ChecklistDoubleTapRecognizer: GestureRecognizerFactoryWithHandlers<ChecklistDoubleTapRecognizer>(
+                           ChecklistDoubleTapRecognizer.new,
+                           (recognizer) {
+                             recognizer.canToggleAt = (position) => _checklistLineAt(position) != null;
+                             recognizer.onDoubleTapDown = (details) => _checklistTapPosition = details.globalPosition;
+                             recognizer.onDoubleTapCancel = () => _checklistTapPosition = null;
+                             recognizer.onDoubleTap = _toggleChecklistLine;
+                           },
+                         ),
+                       },
+                     child: QuillEditor(
                     controller: _quill,
                     focusNode: _editorFocus,
                     scrollController: _quillScroll,
@@ -650,17 +693,20 @@ class NoteEditorState extends ConsumerState<NoteEditor> with WidgetsBindingObser
                        customLeadingBlockBuilder: (line, config) {
                          final kind = line.style.attributes[Attribute.list.key]?.value;
                          if (!NoteListMarker.usesCompactGutter(kind)) return null;
+                         final toggle = config.enabled == true && kind != 'bullet'
+                             ? config.onCheckboxTap : null;
+                         _checkboxActions[line] = toggle;
                          return NoteListMarker(
                            kind: kind as String,
                            fontSize: NoteListMarker.editorFontSize * fontScale,
                            noteFontScale: fontScale,
                            lineHeight: 1.5,
-                           onTap: config.enabled == true
-                               ? () => config.onCheckboxTap(kind != 'checked')
+                           onTap: toggle != null
+                               ? () => toggle(kind != 'checked')
                                : null,
                          );
                        },
-                    )),
+                     ))),
                    ),
                    ]),
                  NoteBoundary(style: _store.getSetting('note_boundary_style') ?? 'full',

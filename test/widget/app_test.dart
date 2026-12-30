@@ -811,6 +811,59 @@ void main() {
     await tester.pump(const Duration(milliseconds: 600));
   });
 
+  for (final kind in [PointerDeviceKind.touch, PointerDeviceKind.mouse]) {
+    testWidgets('double tap on checklist text toggles only its line: $kind', (tester) async {
+      late AppServices services;
+      await tester.runAsync(() async => services = await makeServices());
+      const plain = 'Plain text\nFirst item\nSecond item\n';
+      final note = services.store.createNote(title: 'Checklist gestures', plainText: plain, content: jsonEncode([
+        {'insert': 'Plain text\nFirst item'},
+        {'insert': '\n', 'attributes': {'list': 'unchecked'}},
+        {'insert': 'Second item'},
+        {'insert': '\n', 'attributes': {'list': 'checked'}},
+      ]));
+      await pumpApp(tester, services);
+      await tester.tap(find.text('Checklist gestures'));
+      await tester.pumpAndSettle();
+      final editor = tester.state<QuillRawEditorState>(find.byType(QuillRawEditor));
+      final controller = tester.widget<QuillEditor>(find.byType(QuillEditor)).controller;
+      Offset at(int offset) => editor.renderEditor.localToGlobal(
+        editor.renderEditor.getLocalRectForCaret(TextPosition(offset: offset)).center,
+      );
+      String? status(int offset) => (controller.document.queryChild(offset).node as Line)
+          .style.attributes[Attribute.list.key]?.value as String?;
+      Future<void> doubleTap(Offset point) async {
+        await tester.tapAt(point, kind: kind);
+        await tester.pump(const Duration(milliseconds: 60));
+        await tester.tapAt(point, kind: kind);
+        await tester.pumpAndSettle();
+      }
+
+      await doubleTap(at(2));
+      expect(status(2), isNull);
+      expect(controller.selection.isCollapsed, isFalse);
+      await tester.pump(const Duration(milliseconds: 350));
+      await doubleTap(at(14));
+      expect(status(14), 'checked');
+      expect(status(26), 'checked');
+      Finder checkedMarkers() => find.descendant(
+        of: find.byType(QuillEditor),
+        matching: find.byWidgetPredicate((w) => w is NoteListMarker && w.kind == 'checked'),
+      );
+      expect(checkedMarkers(), findsNWidgets(2));
+      await tester.pump(const Duration(milliseconds: 600));
+      final saved = Document.fromJson(jsonDecode(services.store.getNote(note.id)!.content) as List);
+      expect((saved.queryChild(14).node as Line).style.attributes[Attribute.list.key]?.value, 'checked');
+      saved.close();
+      await doubleTap(at(14));
+      expect(status(14), 'unchecked');
+      expect(status(26), 'checked');
+      expect(checkedMarkers(), findsOneWidget);
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(services.store.getNote(note.id)!.plainText, plain);
+    });
+  }
+
   testWidgets(
     'toggling first checkbox leaves the last item and editor instance unchanged',
     (tester) async {

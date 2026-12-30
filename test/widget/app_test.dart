@@ -839,6 +839,33 @@ void main() {
         await tester.pumpAndSettle();
       }
 
+      if (kind == PointerDeviceKind.touch) {
+        final focus = tester.widget<QuillEditor>(find.byType(QuillEditor)).focusNode;
+        final selection = controller.selection;
+        Iterable<MethodCall> showKeyboardCalls() => tester.testTextInput.log.where(
+          (call) => call.method == 'TextInput.show',
+        );
+
+        expect(focus.hasFocus, isFalse);
+        for (final state in ['checked', 'unchecked']) {
+          tester.testTextInput.log.clear();
+          await doubleTap(at(14));
+          expect(status(14), state);
+          expect(showKeyboardCalls(), isEmpty);
+          expect(focus.hasFocus, isFalse);
+          expect(controller.selection, selection);
+          await tester.pump(const Duration(milliseconds: 600));
+        }
+
+        tester.testTextInput.log.clear();
+        await tester.tapAt(at(14), kind: kind);
+        await tester.pump(const Duration(milliseconds: 350));
+        await tester.pumpAndSettle();
+        expect(status(14), 'unchecked');
+        expect(focus.hasFocus, isTrue);
+        expect(showKeyboardCalls(), isNotEmpty);
+        await tester.pump(const Duration(milliseconds: 350));
+      }
       await doubleTap(at(2));
       expect(status(2), isNull);
       expect(controller.selection.isCollapsed, isFalse);

@@ -84,7 +84,17 @@ class NoteEditorState extends ConsumerState<NoteEditor> with WidgetsBindingObser
     final line = position == null ? null : _checklistLineAt(position);
     if (line == null) return;
     final checked = line.style.attributes[Attribute.list.key]?.value == 'checked';
-    _checkboxActions[line]?.call(!checked);
+    final toggle = _checkboxActions[line];
+    if (toggle == null) return;
+    final controller = _quill;
+    toggle(!checked);
+    // Quill restores the selection after layout and suppresses its keyboard
+    // request once. If no request was needed, don't suppress the next edit tap.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && identical(_quill, controller)) {
+        controller.skipRequestKeyboard = false;
+      }
+    });
   }
 
   Widget _windowsContextMenu(BuildContext context, QuillRawEditorState state) {
@@ -650,8 +660,11 @@ class NoteEditorState extends ConsumerState<NoteEditor> with WidgetsBindingObser
                     scrollController: _quillScroll,
                         config: QuillEditorConfig(
                           contextMenuBuilder: defaultTargetPlatform == TargetPlatform.windows ? _windowsContextMenu : null,
-                         onTapDown: (_, _) => _codePointerInteraction,
-                         onTapUp: (_, _) => _codePointerInteraction,
+                          onTapDown: (_, _) => _codePointerInteraction,
+                          // Quill may receive the tap while Flutter resolves the
+                          // double-tap arena, before our checkbox callback runs.
+                          onTapUp: (_, _) =>
+                              _codePointerInteraction || _checklistTapPosition != null,
                          customActions: {
                            CopySelectionTextIntent: CallbackAction<CopySelectionTextIntent>(
                              onInvoke: (_) { _copySelectedText(); return null; }),

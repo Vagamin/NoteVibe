@@ -3,10 +3,15 @@ import 'package:flutter/material.dart';
 /// A shared gutter keeps bullets and checklist text aligned in both views.
 class NoteListMarker extends StatelessWidget {
   static const editorFontSize = 17.0;
+  static double compactGutter(BuildContext context, double noteFontScale) =>
+      MediaQuery.textScalerOf(context).scale(22 * noteFontScale);
+
+  static bool usesCompactGutter(Object? kind) =>
+      kind == 'checked' || kind == 'unchecked' || kind == 'bullet';
+
   final String kind;
   final double fontSize;
   final double lineHeight;
-  final double? gutterWidth;
   final double noteFontScale;
   final VoidCallback? onTap;
 
@@ -15,7 +20,6 @@ class NoteListMarker extends StatelessWidget {
     required this.kind,
     required this.fontSize,
     required this.lineHeight,
-    this.gutterWidth,
     required this.noteFontScale,
     this.onTap,
   });
@@ -31,8 +35,7 @@ class NoteListMarker extends StatelessWidget {
     final checked = kind == 'checked';
     final android = Theme.of(context).platform == TargetPlatform.android;
     final mark = SizedBox(
-      // Quill reserves two unscaled paragraph ems for the leading widget.
-      width: gutterWidth ?? (android ? fontSize * 2 : size * 1.65),
+      width: compactGutter(context, noteFontScale),
       // Use the height of one line, even when the item wraps. A small
       // optical offset accounts for the font's extra space below the baseline.
       height: size * lineHeight,

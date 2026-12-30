@@ -848,6 +848,7 @@ void main() {
       );
       final boxes = markers('unchecked');
       expect(boxes, findsNWidgets(3));
+      expect(tester.getSize(boxes.first).width, closeTo(22, 0.01));
       expect(tester.getSize(boxes.first), tester.getSize(markers('bullet')));
       Finder glyph(Finder marker) =>
           find.descendant(of: marker, matching: find.byType(DecoratedBox));

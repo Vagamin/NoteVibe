@@ -649,7 +649,7 @@ class NoteEditorState extends ConsumerState<NoteEditor> with WidgetsBindingObser
                        // ignore: experimental_member_use
                        customLeadingBlockBuilder: (line, config) {
                          final kind = line.style.attributes[Attribute.list.key]?.value;
-                         if (kind != 'bullet' && kind != 'checked' && kind != 'unchecked') return null;
+                         if (!NoteListMarker.usesCompactGutter(kind)) return null;
                          return NoteListMarker(
                            kind: kind as String,
                            fontSize: NoteListMarker.editorFontSize * fontScale,
@@ -687,10 +687,21 @@ class NoteEditorState extends ConsumerState<NoteEditor> with WidgetsBindingObser
     final scale = ref.watch(noteFontSizeProvider).scale;
     final base = Theme.of(context).textTheme.bodyLarge!.copyWith(fontSize: 17 * scale, height: 1.5);
     final defaults = DefaultStyles.getInstance(context);
+    final lists = defaults.lists;
     DefaultTextBlockStyle? scaled(DefaultTextBlockStyle? style) => style?.copyWith(
       style: style.style.copyWith(fontSize: (style.style.fontSize ?? 17) * scale));
     return DefaultStyles(
-       lists: defaults.lists?.copyWith(style: base),
+       lists: lists?.copyWith(
+         style: base,
+         indentWidthBuilder: (block, context, count, numberWidth) {
+           final spacing = lists.indentWidthBuilder(block, context, count, numberWidth);
+           final kind = block.style.attributes[Attribute.list.key]?.value;
+           if (!NoteListMarker.usesCompactGutter(kind)) return spacing;
+           final gutter = NoteListMarker.compactGutter(context, scale);
+           // Replace the default two-em base, preserving any nested indent.
+           return spacing.copyWith(left: spacing.left - 2 * base.fontSize! + gutter);
+         },
+       ),
       h1: scaled(defaults.h1), h2: scaled(defaults.h2), h3: scaled(defaults.h3),
       h4: scaled(defaults.h4), h5: scaled(defaults.h5), h6: scaled(defaults.h6),
        quote: scaled(defaults.quote),

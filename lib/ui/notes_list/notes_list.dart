@@ -409,9 +409,6 @@ class NoteCard extends StatelessWidget {
         final isDark = Theme.of(context).brightness == Brightness.dark;
         final previewFontSize = 14 * fontScale;
         const previewLineHeight = 1.35;
-        final markerGutter = Theme.of(context).platform == TargetPlatform.android
-            ? NoteListMarker.editorFontSize * 2 * fontScale
-            : null;
         final bodyStyle = t.bodyMedium?.copyWith(
           color: isDark ? const Color(0xFF94A3B8) : s.onSurfaceVariant,
           fontSize: previewFontSize,
@@ -610,14 +607,11 @@ class NoteCard extends StatelessWidget {
                           child: Row(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              if (l.kind == 'checked' ||
-                                  l.kind == 'unchecked' ||
-                                  l.kind == 'bullet')
+                              if (NoteListMarker.usesCompactGutter(l.kind))
                                 NoteListMarker(
                                   kind: l.kind,
                                   fontSize: previewFontSize,
                                   lineHeight: previewLineHeight,
-                                  gutterWidth: markerGutter,
                                   noteFontScale: fontScale,
                                 )
                               else if (l.kind == 'ordered') ...[

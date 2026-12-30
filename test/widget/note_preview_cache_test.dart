@@ -20,7 +20,7 @@ void main() {
       home: Scaffold(body: NoteCard(note: note, onTap: () {})),
     ));
     final marker = find.byType(NoteListMarker);
-    expect(tester.getSize(marker).width, 34);
+    expect(tester.getSize(marker).width, 22);
     expect(tester.getTopLeft(find.text('Task', findRichText: true)).dx,
         tester.getTopRight(marker).dx);
     final checkbox = find.descendant(of: marker, matching: find.byType(DecoratedBox));

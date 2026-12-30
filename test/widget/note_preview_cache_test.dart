@@ -24,6 +24,33 @@ void main() {
     expect(tester.getTopLeft(find.text('Task', findRichText: true)).dx,
         tester.getTopRight(marker).dx);
   });
+  testWidgets('Android cards share one body size across list and plain lines', (tester) async {
+    final store = NoteStore.inMemory(deviceId: 'A');
+    addTearDown(store.dispose);
+    final checklist = store.createNote(title: 'List', content: jsonEncode([
+      for (final kind in ['unchecked', 'checked', 'bullet', 'ordered']) ...[
+        {'insert': kind}, {'insert': '\n', 'attributes': {'list': kind}},
+      ],
+    ]));
+    final plain = store.createNote(title: 'Plain', content: jsonEncode([
+      {'insert': 'paragraph\n'},
+    ]));
+    const fontScale = 1.25;
+    await tester.pumpWidget(MaterialApp(
+      theme: ThemeData(platform: TargetPlatform.android),
+      home: Scaffold(body: ListView(children: [
+        for (final note in [checklist, plain])
+          NoteCard(note: note, onTap: () {}, previewLines: PreviewLines.full, fontScale: fontScale),
+      ])),
+    ));
+    for (final label in ['unchecked', 'checked', 'bullet', 'ordered', 'paragraph']) {
+      final text = tester.widget<Text>(find.byWidgetPredicate(
+        (widget) => widget is Text && widget.textSpan?.toPlainText() == label,
+      ));
+      expect(text.textSpan!.style!.fontSize, 14 * fontScale, reason: label);
+      expect(text.textSpan!.style!.height, 1.35, reason: label);
+    }
+  });
   testWidgets('ordered preview numbering survives mixed lists and title removal', (tester) async {
     final store = NoteStore.inMemory(deviceId: 'A');
     addTearDown(store.dispose);

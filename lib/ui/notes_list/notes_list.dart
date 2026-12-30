@@ -407,10 +407,15 @@ class NoteCard extends StatelessWidget {
             .toList();
         final doneCount = checkItems.where((l) => l.kind == 'checked').length;
         final isDark = Theme.of(context).brightness == Brightness.dark;
+        final previewFontSize = 14 * fontScale;
+        const previewLineHeight = 1.35;
+        final markerGutter = Theme.of(context).platform == TargetPlatform.android
+            ? NoteListMarker.editorFontSize * 2 * fontScale
+            : null;
         final bodyStyle = t.bodyMedium?.copyWith(
           color: isDark ? const Color(0xFF94A3B8) : s.onSurfaceVariant,
-          fontSize: 14 * fontScale,
-          height: 1.35,
+          fontSize: previewFontSize,
+          height: previewLineHeight,
         );
         final hasCode = parsedLines.any(
           (line) => line.attributes['code-block'] != null,
@@ -610,10 +615,9 @@ class NoteCard extends StatelessWidget {
                                   l.kind == 'bullet')
                                 NoteListMarker(
                                   kind: l.kind,
-                                  fontSize: (Theme.of(context).platform == TargetPlatform.android
-                                      ? NoteListMarker.editorFontSize : 14) * fontScale,
-                                  lineHeight: Theme.of(context).platform == TargetPlatform.android
-                                      ? 1.5 : bodyStyle?.height ?? 1.35,
+                                  fontSize: previewFontSize,
+                                  lineHeight: previewLineHeight,
+                                  gutterWidth: markerGutter,
                                 )
                               else if (l.kind == 'ordered') ...[
                                 Padding(
@@ -627,13 +631,7 @@ class NoteCard extends StatelessWidget {
                               Expanded(
                                 child: NotePreviewText(
                                   line: l,
-                                  style: Theme.of(context).platform == TargetPlatform.android &&
-                                          (l.kind == 'checked' || l.kind == 'unchecked' || l.kind == 'bullet')
-                                      ? bodyStyle?.copyWith(
-                                          fontSize: NoteListMarker.editorFontSize * fontScale,
-                                          height: 1.5,
-                                        )
-                                      : bodyStyle,
+                                  style: bodyStyle,
                                   unlimited: previewLines.lines < 0,
                                 ),
                               ),

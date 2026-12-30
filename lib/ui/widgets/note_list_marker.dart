@@ -6,6 +6,7 @@ class NoteListMarker extends StatelessWidget {
   final String kind;
   final double fontSize;
   final double lineHeight;
+  final double? gutterWidth;
   final VoidCallback? onTap;
 
   const NoteListMarker({
@@ -13,6 +14,7 @@ class NoteListMarker extends StatelessWidget {
     required this.kind,
     required this.fontSize,
     required this.lineHeight,
+    this.gutterWidth,
     this.onTap,
   });
 
@@ -24,7 +26,7 @@ class NoteListMarker extends StatelessWidget {
     final android = Theme.of(context).platform == TargetPlatform.android;
     final mark = SizedBox(
       // Quill reserves two unscaled paragraph ems for the leading widget.
-      width: android ? fontSize * 2 : size * 1.65,
+      width: gutterWidth ?? (android ? fontSize * 2 : size * 1.65),
       // Use the height of one line, even when the item wraps. A small
       // optical offset accounts for the font's extra space below the baseline.
       height: size * lineHeight,
